@@ -1566,7 +1566,7 @@ export default function AjustesView({
       </p>
 
       <p className="pb-2 text-center text-[10px] text-slate-500" data-testid="version-app">
-DriverTrack v0.11.35 (💜 FASE BI — TODO SE ANOTA SOLO: al marcar un viaje de inDrive ✓ entregado, lo que ganaste entra SOLITO a tu Yape personal — abajo en la historia dice «Te yapearon · 🚗 inDriver · Pagado por inDriver · cliente» — y VOS ELEGÍS si anota ENTERO (lo que pagó el cliente, sin descontar comisión) o NETO (lo que queda después de la comisión de inDrive) o nada, con el chip 💜 de la pestaña Viajes; en el TRABAJO, el cliente que paga con el Yape/Plin de la EMPRESA entra directo al Yape de la empresa («Cliente X — pagó productos») y el que te yapea directo a vos entra a tu Yape personal (tu paga del trabajo); desmarcar o cambiar el método RETIRA la plata — nada fantasma, y re-marcar jamás duplica · Lima, PE
+DriverTrack v0.11.36 (💜 FASE BJ — EL COMPROBANTE DE YAPE VA AL YAPE DE LA EMPRESA: cuando mandás la 📸 foto del comprobante y el método es Yape, ese pago entra directo al Yape 🔷 de la empresa (antes caía en tu Yape 💜 personal — reporte de Rudy: «mi pedido de 60 va a mi cuenta personal y no al de la empresa que está en 0.00»); y ahora el toast te avisa A DÓNDE fue cada plata del trabajo apenas marcás el pago: «🏪 Anotado en el Yape de la empresa» o «💜 Anotado en tu Yape personal» — nunca más adivinar; el resto de FASE BI sigue igual: los viajes de inDrive entregados entran solos a tu Yape personal («Te yapearon · Pagado por inDriver»), el botón Yape Rudy sigue yapeando a tu Yape personal (te yapearon directo a vos) y el QR sigue entrando al de la empresa · Lima, PE
       </p>
     </div>
   );

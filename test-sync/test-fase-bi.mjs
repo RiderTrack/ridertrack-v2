@@ -406,9 +406,10 @@ console.log('\n▶ G4 — versiones');
 {
   const pkg = readFileSync(path.join(REPO, 'package.json'), 'utf8');
   const aj = readFileSync(path.join(REPO, 'src/drivertrack/components/AjustesView.tsx'), 'utf8');
-  ok('package.json → 0.11.35', pkg.includes('"version": "0.11.35"'));
-  ok('AjustesView → v0.11.35 + FASE BI en el changelog',
-    aj.includes('v0.11.35') && aj.includes('FASE BI') && aj.includes('Pagado por inDriver'));
+  ok('package.json → 0.11.36', pkg.includes('"version": "0.11.36"'));
+  // 💜 FASE BJ: la versión siguió avanzando (0.11.36) — el texto de BI
+  ok('AjustesView → v0.11.36 + FASE BJ en el changelog',
+    aj.includes('v0.11.36') && aj.includes('FASE BJ') && aj.includes('comprobante'));
 }
 
 console.log(`\n═══ RESULTADO: ${pass} ✓ · ${fail} ✗ ═══`);

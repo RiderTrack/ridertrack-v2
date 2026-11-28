@@ -187,11 +187,11 @@ console.log('8) contratos de fuente');
   const fsx = leer('../src/services/firestore.ts');
   check('firestore: el comentario del snapshot del historial', fsx.includes('el desglose ahora incluye los rechazados al medio'));
   const aj = leer('../src/drivertrack/components/AjustesView.tsx');
-  // 💜 FASE BI: la versión siguió avanzando (0.11.35) — el texto de BF
+  // 💜 FASE BJ: la versión siguió avanzando (0.11.36) — el texto de BF
   // vive en el historial del repo; el guardian apunta a la actual
-  check('AjustesView: versión actual (0.11.35)', aj.includes('v0.11.35'));
+  check('AjustesView: versión actual (0.11.36)', aj.includes('v0.11.36'));
   const pkg = leer('../package.json');
-  check('package.json 0.11.35', pkg.includes('"version": "0.11.35"'));
+  check('package.json 0.11.36', pkg.includes('"version": "0.11.36"'));
 }
 
 // ── resumen ──────────────────────────────────────────────

@@ -605,9 +605,10 @@ async function aplicarChapeSync(uid, plan) {
 }
 async function sincronizarPagoTrabajo(uid, datos) {
   try {
-    await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
+    return await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
   } catch (e) {
     console.warn("\u26A0\uFE0F Yape: el pago no se pudo sincronizar (queda anotarlo a mano)", e);
+    return null;
   }
 }
 // Annotate the CommonJS export names for ESM import in node:

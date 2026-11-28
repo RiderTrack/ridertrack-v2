@@ -542,6 +542,13 @@ export default function App() {
   // anti doble), dispara "rt-aviso-skip" con el MOTIVO → toast
   // informativo: nunca más un silencio que nadie entiende.
   // ═════════════════════════════════════════
+  // 💜 FASE BJ — TOASTS DEL YAPE DEL TRABAJO: igual que el
+  // «💜 anotado en tu Yape» de inDrive, cuando un pago del
+  // trabajo se anota solo en un Yape, el toast te dice a CUÁL
+  // fue (🏪 empresa o 💜 tuyo) — nunca más adivinar por qué el
+  // saldo no cuadra (reporte de Rudy 28-nov: los pedidos de la
+  // empresa le caían al Yape personal y no se veía por qué).
+  // ═════════════════════════════════════════
   useEffect(() => {
     const alAvisar = (e: Event) => {
       const d = (e as CustomEvent).detail || {};
@@ -558,11 +565,32 @@ export default function App() {
       if (!t || !t.titulo) return;
       showToastRef.current(t.titulo, t.detalle(d.nombre || 'El cliente'), 'info');
     };
+    const alYape = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      const monto = Number(d.monto) || 0;
+      if (!monto) return;
+      const nombre = String(d.nombre || '').trim();
+      if (d.cuenta === 'empresa') {
+        showToastRef.current(
+          '🏪 Anotado en el Yape de la empresa',
+          `S/ ${monto.toFixed(2)}${nombre ? ` — ${nombre} pagó productos` : ''}`,
+          'success'
+        );
+      } else {
+        showToastRef.current(
+          '💜 Anotado en tu Yape personal',
+          `S/ ${monto.toFixed(2)}${nombre ? ` — ${nombre} te yapeó directo (tu trabajo)` : ''}`,
+          'success'
+        );
+      }
+    };
     window.addEventListener('rt-aviso-entrega', alAvisar);
     window.addEventListener('rt-aviso-skip', alCallar);
+    window.addEventListener('rt-yape-trabajo', alYape);
     return () => {
       window.removeEventListener('rt-aviso-entrega', alAvisar);
       window.removeEventListener('rt-aviso-skip', alCallar);
+      window.removeEventListener('rt-yape-trabajo', alYape);
     };
   }, []);
 

@@ -570,12 +570,22 @@ export function useClientes() {
     // cualquier otro método retira el chape (la plata fantasma no
     // existe). Id fijo por día → corregir el método reemplaza, jamás
     // duplica, y se ve abajo en la historia con su origen y su nota.
+    // 💜 FASE BJ — el toast te dice A DÓNDE fue la plata (igual que
+    // el «💜 anotado en tu Yape» de inDrive) — nunca más adivinar si
+    // el pedido cayó en tu Yape o en el de la empresa.
     if (user && previa) {
       void sincronizarPagoTrabajo(user.uid, {
         clienteId: previa.id,
         nombre: previa.nombre,
         monto: previa.cobrar,
         st: estado,
+      }).then(mov => {
+        if (!mov) return;
+        try {
+          window.dispatchEvent(new CustomEvent('rt-yape-trabajo', {
+            detail: { cuenta: mov.cuenta, monto: mov.monto, nombre: previa.nombre },
+          }));
+        } catch { /* defensivo */ }
       });
     }
 

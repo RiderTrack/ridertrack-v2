@@ -3150,7 +3150,16 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                                   if (pagoFotoTipo === 'entregado') {
                                     cambiarEstado(c.id, 'efectivo', { sinGracias: true });
                                   } else if (pagoFotoTipo === 'comprobante') {
-                                    const estadoMap: Record<string, string> = { yape: 'yape-rudy', plin: 'yape-plin', efectivo: 'efectivo', transferencia: 'transferencia', pos: 'pos', mixto: 'mixto' };
+                                    // 💜 FASE BJ — el comprobante de YAPE es del
+                                    // Yape de la EMPRESA: el cliente pagó los
+                                    // productos con el Yape/Plin que cobra la
+                                    // empresa (igual que el modal QR, que marca
+                                    // yape-plin para TODAS las billeteras).
+                                    // Antes mapeaba 'yape' → 'yape-rudy' y la
+                                    // plata del trabajo caía en tu Yape
+                                    // PERSONAL (reporte de Rudy 28-nov: «va a mi
+                                    // cuenta personal y no al de la empresa»).
+                                    const estadoMap: Record<string, string> = { yape: 'yape-plin', plin: 'yape-plin', efectivo: 'efectivo', transferencia: 'transferencia', pos: 'pos', mixto: 'mixto' };
                                     cambiarEstado(c.id, estadoMap[pagoFotoMetodo] || 'efectivo', { sinGracias: true });
                                   }
                                   // ⏱️ FASE AZ: si la acción quedó pendiente

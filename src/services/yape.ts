@@ -494,15 +494,19 @@ export async function aplicarChapeSync(uid: string, plan: PlanChapeSync): Promis
  * entra al Yape de la empresa (los productos se cobran ahí); te
  * yapearon directo a vos → entra a tu Yape personal (tu paga del
  * trabajo). Cambiar el método retira el chape del Yape.
+ * 💜 FASE BJ — devuelve el chape creado/actualizado (para que la
+ * UI te avise con un toast A DÓNDE fue la plata: 🏢 empresa o 💜
+ * tuya) o null si no se anotó nada (efectivo, retira…).
  */
 export async function sincronizarPagoTrabajo(
   uid: string,
   datos: { clienteId: string | number; nombre?: string; monto?: number | string; st: string }
-): Promise<void> {
+): Promise<MovimientoYape | null> {
   try {
-    await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
+    return await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
   } catch (e) {
     console.warn('⚠️ Yape: el pago no se pudo sincronizar (queda anotarlo a mano)', e);
+    return null;
   }
 }
 
