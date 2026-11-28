@@ -7,7 +7,13 @@
 //
 // 💜 FASE BI — SINCRONIZACIÓN AUTOMÁTICA: los pagos del trabajo y
 // los viajes entregados de inDrive se anotan SOLOS en el Yape que
-// les toca, con id FIJO (por día) → re-marcar no duplica nunca:
+// les toca, con id FIJO (por día) → re-marcar no duplica nunca.
+// 💜 FASE BK (aclaración de Rudy 29-nov, RUTA CORREGIDA):
+//   · YAPE RUDY (tu otro Yape, el de cobros de clientes) → Yape de
+//     la EMPRESA («yo separo la plata de los clientes en un yape»)
+//   · yape-plin / POS / transf. / J.Smith / pago-link → se paga
+//     DIRECTO en las cuentas de la empresa, plata que NO es tuya →
+//     NO se anota en ningún Yape
 //
 // La plata se anota como MOVIMIENTOS y el saldo SIEMPRE sale de
 // la suma (nada se guarda suelto → nunca se des-cuadra):
@@ -429,14 +435,19 @@ export function fechaLimaHoy(): string {
 }
 
 /** id fijo del chape de un pago del trabajo cobrado con el
- *  Yape/Plin de la EMPRESA (los clientes pagan los productos ahí) */
+ *  Yape/Plin de la EMPRESA. 💜 FASE BK: ese chape YA NO SE CREA
+ *  (esa plata cae en las cuentas de la empresa y no es tuya) —
+ *  el id queda VIVO solo para retirar lo que las versiones BI/BJ
+ *  pudieron haber anotado con la ruta vieja. */
 export function idSyncPagoEmpresa(fecha: string, clienteId: string | number): string {
   const f = String(fecha || '').replace(/[^0-9-]/g, '').slice(0, 10);
   return f ? `ytrab_${f}_${String(clienteId)}` : `ytrab_${String(clienteId)}`;
 }
 
-/** id fijo del chape de un pago del trabajo que te yapearon
- *  DIRECTO a tu Yape personal (tu paga del trabajo) */
+/** id fijo del chape de un pago del trabajo cobrado con TU
+ *  Yape Rudy — tu otro Yape, el exclusivo de los cobros de los
+ *  clientes → FASE BK: entra al Yape de la EMPRESA de la sección
+ *  Yape (la plata de los clientes que vos separás) */
 export function idSyncPagoRudy(fecha: string, clienteId: string | number): string {
   const f = String(fecha || '').replace(/[^0-9-]/g, '').slice(0, 10);
   return f ? `yrudy_${f}_${String(clienteId)}` : `yrudy_${String(clienteId)}`;
@@ -452,11 +463,16 @@ export function idSyncViajeIndriver(fecha: string, viajeId: string | number): st
 
 /** 💜 FASE BI — el plan de un PAGO del trabajo: qué chape crear y
  *  cuáles retirar para que el Yape refleje SIEMPRE el último método
- *  marcado. yape-plin (el cliente pagó con el Yape/Plin de la
- *  EMPRESA) → Yape de la empresa · yape-rudy (te yapearon directo a
- *  vos) → tu Yape personal con origen "tu trabajo" · cualquier otro
- *  método (efectivo, pendiente, fallido…) → se retira lo que
- *  hubiera (la plata fantasma no existe). Puro → testeable. */
+ *  marcado. 💜 FASE BK (aclaración de Rudy 29-nov): el botón YAPE
+ *  RUDY es su OTRO Yape, el exclusivo de los cobros de clientes
+ *  («yo separo la plata de los clientes en un yape») → el chape
+ *  entra al Yape de la EMPRESA de la sección Yape · yape-plin /
+ *  POS / transferencia / jose-smith / pago-link / empresa (todo lo
+ *  que no sea efectivo ni Yape Rudy) se paga DIRECTO en las
+ *  cuentas de la empresa — plata que NO es tuya → NO se anota en
+ *  ningún Yape · efectivo, pendiente, fallido… → tampoco: se
+ *  retira lo que hubiera (la plata fantasma no existe). Puro →
+ *  testeable. */
 export function planPagoTrabajo(opts: {
   clienteId: string | number;
   nombre?: string;
@@ -470,24 +486,22 @@ export function planPagoTrabajo(opts: {
   const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
   const nombre = String(opts.nombre || '').trim().slice(0, 40) || 'Cliente';
   const st = String(opts.st || '');
-  if (st === 'yape-plin') {
-    return {
-      crear:
-        monto > 0
-          ? { id: idEmp, cuenta: 'empresa', monto, nota: `Cliente ${nombre} — pagó productos` }
-          : undefined,
-      borrarIds: [idRudy],
-    };
-  }
   if (st === 'yape-rudy') {
+    // te pagaron a TU Yape de cobros (Yape Rudy) → es plata de
+    // clientes que vos separás → Yape de la EMPRESA de la sección Yape
     return {
       crear:
         monto > 0
-          ? { id: idRudy, cuenta: 'personal', monto, origen: 'empresa', nota: `Cliente ${nombre} — te yapearon directo` }
+          ? { id: idRudy, cuenta: 'empresa', monto, nota: `Cliente ${nombre} — pagó productos (Yape Rudy)` }
           : undefined,
       borrarIds: [idEmp],
     };
   }
+  // yape-plin / POS / transferencia / jose-smith / pago-link /
+  // empresa / yape-efectivo / mixto / efectivo / pendiente / fallido…
+  // → la plata NO entró a ninguno de tus Yapes (se pagó directo a
+  // las cuentas de la empresa, fue efectivo a la caja, o no pagó) →
+  // nada se crea y lo viejo de este cliente se retira
   return { borrarIds: [idEmp, idRudy] };
 }
 

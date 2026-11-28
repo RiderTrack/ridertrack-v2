@@ -563,13 +563,15 @@ export function useClientes() {
       });
     }
 
-    // 💜 FASE BI — SINCRONIZAR CON LOS YAPES: el cliente pagó con el
-    // Yape/Plin de la EMPRESA → entra SOLO al Yape de la empresa (los
-    // productos se cobran ahí); te yapearon DIRECTO a vos → entra a tu
-    // Yape personal (tu paga del trabajo, origen «tu trabajo»);
-    // cualquier otro método retira el chape (la plata fantasma no
-    // existe). Id fijo por día → corregir el método reemplaza, jamás
-    // duplica, y se ve abajo en la historia con su origen y su nota.
+    // 💜 FASE BI — SINCRONIZAR CON LOS YAPES: marcaste YAPE RUDY (tu
+    // otro Yape, el exclusivo de los cobros de clientes) → entra SOLO
+    // al Yape de la EMPRESA de la sección Yape (💜 FASE BK, aclaración
+    // de Rudy 29-nov: «yo separo la plata de los clientes en un yape»);
+    // POS / Yape-Plin / transferencia / J.Smith / pago-link se pagan
+    // DIRECTO en las cuentas de la empresa — plata que NO es tuya →
+    // no se anota en ningún Yape; efectivo → caja 💵, tampoco. Id fijo
+    // por día → corregir el método reemplaza, jamás duplica, y se ve
+    // abajo en la historia con su nota.
     // 💜 FASE BJ — el toast te dice A DÓNDE fue la plata (igual que
     // el «💜 anotado en tu Yape» de inDrive) — nunca más adivinar si
     // el pedido cayó en tu Yape o en el de la empresa.

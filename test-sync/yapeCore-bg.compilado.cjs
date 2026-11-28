@@ -311,15 +311,9 @@ function planPagoTrabajo(opts) {
   const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
   const nombre = String(opts.nombre || "").trim().slice(0, 40) || "Cliente";
   const st = String(opts.st || "");
-  if (st === "yape-plin") {
-    return {
-      crear: monto > 0 ? { id: idEmp, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos` } : void 0,
-      borrarIds: [idRudy]
-    };
-  }
   if (st === "yape-rudy") {
     return {
-      crear: monto > 0 ? { id: idRudy, cuenta: "personal", monto, origen: "empresa", nota: `Cliente ${nombre} \u2014 te yapearon directo` } : void 0,
+      crear: monto > 0 ? { id: idRudy, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos (Yape Rudy)` } : void 0,
       borrarIds: [idEmp]
     };
   }

@@ -570,10 +570,15 @@ export default function App() {
       const monto = Number(d.monto) || 0;
       if (!monto) return;
       const nombre = String(d.nombre || '').trim();
+      // 💜 FASE BK: los pagos del trabajo con YAPE RUDY entran al
+      // Yape de la EMPRESA (tu Yape de cobros, la plata de los
+      // clientes que vos separás); POS/Yape-Plin/transf./J.Smith se
+      // pagan directo a la empresa y NO se anotan → este toast solo
+      // muestra chapes del Yape de la empresa.
       if (d.cuenta === 'empresa') {
         showToastRef.current(
           '🏪 Anotado en el Yape de la empresa',
-          `S/ ${monto.toFixed(2)}${nombre ? ` — ${nombre} pagó productos` : ''}`,
+          `S/ ${monto.toFixed(2)}${nombre ? ` — ${nombre} pagó con Yape Rudy` : ' — pagó con Yape Rudy'}`,
           'success'
         );
       } else {

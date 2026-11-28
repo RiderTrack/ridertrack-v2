@@ -88,6 +88,18 @@ interface RutaViewProps {
   onShowToast?: (title: string, desc?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
+// 💜 FASE BK — label bonito del método del comprobante para el
+// reporte a MATE (yape-rudy no se escribe con guion)
+const METODO_COMPROBANTE_LABEL: Record<string, string> = {
+  yape: 'YAPE',
+  'yape-rudy': 'YAPE RUDY',
+  plin: 'PLIN',
+  efectivo: 'EFECTIVO',
+  transferencia: 'TRANSFERENCIA',
+  pos: 'POS',
+  mixto: 'MIXTO',
+};
+
 export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
   const { user, profile } = useAuth();
   const { clientes, loading, sincronizando, stats, cambiarEstado, agregarCliente, eliminarCliente, importarDesdeExcel, sincronizarDesdeModular, finalizarRutaActual, limpiarRuta, optimizarRuta, moverCliente, editarNumeroOrden, actualizarCliente, marcarVerificacion, reprogramados, ultimaCerrada, agendarReprogramado, agregarDeCola, agregarNoEntregado, descartarDeCola } = useClientes();
@@ -295,7 +307,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
   const [pagoFotoArchivo, setPagoFotoArchivo] = useState<File | null>(null);
   const [pagoFotoPreview, setPagoFotoPreview] = useState<string | null>(null);
   const [pagoFotoMonto, setPagoFotoMonto] = useState('');
-  const [pagoFotoMetodo, setPagoFotoMetodo] = useState<'yape' | 'plin' | 'efectivo' | 'transferencia' | 'pos' | 'mixto'>('yape');
+  const [pagoFotoMetodo, setPagoFotoMetodo] = useState<'yape' | 'yape-rudy' | 'plin' | 'efectivo' | 'transferencia' | 'pos' | 'mixto'>('yape');
   const [pagoFotoSubiendo, setPagoFotoSubiendo] = useState(false);
   const [pagoFotoTipo, setPagoFotoTipo] = useState<'comprobante' | 'entregado' | 'otro'>('comprobante');
   // 📱 FASE AX: la foto del reporte TAMBIÉN al cliente (como inDrive
@@ -2877,7 +2889,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                         // Comentario (igual al que mandamos al bot)
                         let comentario = '';
                         if (pagoFotoTipo === 'comprobante') {
-                          comentario = `Método: ${pagoFotoMetodo.toUpperCase()} · Monto recibido: S/ ${montoRecibido}`;
+                          comentario = `Método: ${METODO_COMPROBANTE_LABEL[pagoFotoMetodo] || pagoFotoMetodo.toUpperCase()} · Monto recibido: S/ ${montoRecibido}`;
                         }
                         if (comentario) partes.push(`📝 ${comentario}`);
 
@@ -3007,6 +3019,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                                 <label className="text-[10px] text-slate-400 uppercase font-bold mb-1 block">Método de pago</label>
                                 <div className="grid grid-cols-3 gap-1.5">
                                   {([
+                                    ['yape-rudy', '💜', 'Yape Rudy'],
                                     ['yape', '📲', 'Yape'],
                                     ['plin', '🔵', 'Plin'],
                                     ['efectivo', '💵', 'Efectivo'],
@@ -3014,7 +3027,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                                     ['pos', '💳', 'POS'],
                                     ['mixto', '🔀', 'Mixto'],
                                   ] as const).map(([id, emoji, label]) => (
-                                    <button key={id} onClick={() => setPagoFotoMetodo(id)} disabled={pagoFotoSubiendo} className={`flex flex-col items-center gap-0.5 p-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 disabled:opacity-50 ${pagoFotoMetodo === id ? 'bg-rose-500/20 border-2 border-rose-500 text-rose-300' : 'bg-slate-800 border border-slate-700 text-slate-400'}`}>
+                                    <button key={id} onClick={() => setPagoFotoMetodo(id)} disabled={pagoFotoSubiendo} title={id === 'yape-rudy' ? 'Te pagó a TU Yape de cobros — se anota SOLO en el Yape de la EMPRESA de la sección Yape' : id === 'yape' || id === 'plin' ? 'Le pagó a las CUENTAS de la empresa — NO se anota en tus Yapes (la plata no pasó por tus manos)' : undefined} className={`flex flex-col items-center gap-0.5 p-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 disabled:opacity-50 ${pagoFotoMetodo === id ? 'bg-rose-500/20 border-2 border-rose-500 text-rose-300' : 'bg-slate-800 border border-slate-700 text-slate-400'}`}>
                                       <span className="text-base">{emoji}</span>
                                       {label}
                                     </button>
@@ -3126,7 +3139,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                                       : '📦 Reporte foto',
                                     // Comentario breve (NO el mensaje completo, sino se duplica)
                                     comentario: pagoFotoTipo === 'comprobante'
-                                      ? `Método: ${pagoFotoMetodo.toUpperCase()} · Monto recibido: S/ ${parseFloat(pagoFotoMonto || '0').toFixed(2)}`
+                                      ? `Método: ${METODO_COMPROBANTE_LABEL[pagoFotoMetodo] || pagoFotoMetodo.toUpperCase()} · Monto recibido: S/ ${parseFloat(pagoFotoMonto || '0').toFixed(2)}`
                                       : '',
                                     // 📱 FASE AX: la misma foto al cliente con su
                                     // mensajito amigable — la manda el bot v3.11
@@ -3150,16 +3163,17 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                                   if (pagoFotoTipo === 'entregado') {
                                     cambiarEstado(c.id, 'efectivo', { sinGracias: true });
                                   } else if (pagoFotoTipo === 'comprobante') {
-                                    // 💜 FASE BJ — el comprobante de YAPE es del
-                                    // Yape de la EMPRESA: el cliente pagó los
-                                    // productos con el Yape/Plin que cobra la
-                                    // empresa (igual que el modal QR, que marca
-                                    // yape-plin para TODAS las billeteras).
-                                    // Antes mapeaba 'yape' → 'yape-rudy' y la
-                                    // plata del trabajo caía en tu Yape
-                                    // PERSONAL (reporte de Rudy 28-nov: «va a mi
-                                    // cuenta personal y no al de la empresa»).
-                                    const estadoMap: Record<string, string> = { yape: 'yape-plin', plin: 'yape-plin', efectivo: 'efectivo', transferencia: 'transferencia', pos: 'pos', mixto: 'mixto' };
+                                    // 💜 FASE BK (aclaración de Rudy 29-nov):
+                                    // YAPE RUDY = le pagó a TU Yape de cobros
+                                    // (el otro Yape a tu nombre, el de la plata
+                                    // de los clientes) → se anota SOLO en el
+                                    // Yape de la EMPRESA de la sección Yape.
+                                    // Yape/Plin/POS/transf. genéricos = le
+                                    // pagó a las CUENTAS de la empresa (plata
+                                    // que NO es tuya → yape-plin NO se anota
+                                    // en ningún Yape — la plata nunca pasó
+                                    // por tus manos).
+                                    const estadoMap: Record<string, string> = { 'yape-rudy': 'yape-rudy', yape: 'yape-plin', plin: 'yape-plin', efectivo: 'efectivo', transferencia: 'transferencia', pos: 'pos', mixto: 'mixto' };
                                     cambiarEstado(c.id, estadoMap[pagoFotoMetodo] || 'efectivo', { sinGracias: true });
                                   }
                                   // ⏱️ FASE AZ: si la acción quedó pendiente
@@ -3898,7 +3912,15 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                       💵 Cobró efectivo
                     </button>
                     <button
-                      onClick={() => { cambiarEstado(live.id, 'yape-plin'); setQrCliente(null); }}
+                      // 💜 FASE BK (aclaración de Rudy 29-nov): el QR 💜 Yape /
+                      // 🔷 Plin del modal es TU QR DE COBROS (el bot lo manda
+                      // como «tu Yape del trabajo») → si el cliente pagó
+                      // escaneándolo, la plata entró a TU Yape de cobros →
+                      // marca YAPE RUDY (se anota en el Yape de la EMPRESA de
+                      // la sección Yape). El QR 🏪 Empresa → yape-plin: la
+                      // plata fue directo a la empresa, NO se anota en tus
+                      // Yapes.
+                      onClick={() => { cambiarEstado(live.id, esEmpresa ? 'yape-plin' : 'yape-rudy'); setQrCliente(null); }}
                       data-testid="qr-marcar-qr"
                       className={`flex-1 py-2 rounded-xl font-bold text-xs border transition-all active:scale-95 ${
                         esEmpresa
@@ -3907,7 +3929,7 @@ export const RutaView: React.FC<RutaViewProps> = ({ onShowToast }) => {
                           ? 'bg-purple-600/20 border-purple-500/50 text-purple-300 hover:bg-purple-600/30'
                           : 'bg-cyan-600/20 border-cyan-500/50 text-cyan-300 hover:bg-cyan-600/30'
                       }`}
-                      title={esEmpresa ? 'Pagó escaneando el QR DE LA EMPRESA — la plata fue directo a la empresa (queda AZUL, caja 🏢) — cierra el QR y sigue la ruta' : 'Pagó escaneando ese QR (lo cobra la empresa — caja 🏢) — cierra el QR y sigue la ruta'}
+                      title={esEmpresa ? 'Pagó escaneando el QR DE LA EMPRESA — la plata fue directo a la empresa (NO se anota en tus Yapes) — cierra el QR y sigue la ruta' : 'Pagó escaneando TU QR de cobros (Yape Rudy) — se anota en el Yape de la EMPRESA de la sección Yape (la plata de los clientes) — cierra el QR y sigue la ruta'}
                     >
                       📲 Pagó con el QR
                     </button>

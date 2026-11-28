@@ -307,15 +307,9 @@ function planPagoTrabajo(opts) {
   const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
   const nombre = String(opts.nombre || "").trim().slice(0, 40) || "Cliente";
   const st = String(opts.st || "");
-  if (st === "yape-plin") {
-    return {
-      crear: monto > 0 ? { id: idEmp, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos` } : void 0,
-      borrarIds: [idRudy]
-    };
-  }
   if (st === "yape-rudy") {
     return {
-      crear: monto > 0 ? { id: idRudy, cuenta: "personal", monto, origen: "empresa", nota: `Cliente ${nombre} \u2014 te yapearon directo` } : void 0,
+      crear: monto > 0 ? { id: idRudy, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos (Yape Rudy)` } : void 0,
       borrarIds: [idEmp]
     };
   }
@@ -488,7 +482,13 @@ function arrancarYape(uid) {
   estado = local ? normalizar(local) : { ...ESTADO_INICIAL };
   if (!local) persistirLocal();
   emitir();
-  void sincronizarRemoto(uid);
+  void (async () => {
+    try {
+      await sincronizarRemoto(uid);
+    } finally {
+      await migrarRutaYapeBK(uid);
+    }
+  })();
   suscribirRemoto(uid);
   return () => void 0;
 }
@@ -506,6 +506,7 @@ function suscribirYape(cb) {
 async function recargarYape(uid) {
   if (uidActual !== uid) arrancarYape(uid);
   await sincronizarRemoto(uid);
+  await migrarRutaYapeBK(uid);
 }
 async function agregarMovimiento(uid, datos) {
   if (uidActual !== uid) arrancarYape(uid);
@@ -602,6 +603,42 @@ async function aplicarChapeSync(uid, plan) {
   emitir();
   await guardarRemoto(uid);
   return crear ? estado.movs.find((m) => m.id === crear.id) || null : null;
+}
+async function migrarRutaYapeBK(uid) {
+  if (!uidActual) return;
+  const borrados = estado.borrados ?? BORRADO_YAPE_VACIO;
+  const vivos = filtrarBorradosYape(estado.movs, borrados);
+  const ahora = Date.now();
+  const sufijoViejo = " \u2014 te yapearon directo";
+  let cambio = false;
+  const movsNuevos = [];
+  let borradosNuevos = borrados;
+  for (const m of estado.movs) {
+    const esVivo = vivos.some((v) => v.id === m.id);
+    if (esVivo && m.id.startsWith("yrudy_") && m.cuenta === "personal") {
+      const nota = m.nota && m.nota.endsWith(sufijoViejo) ? `${m.nota.slice(0, -sufijoViejo.length)} \u2014 pag\xF3 productos (Yape Rudy)` : m.nota || "Cliente \u2014 pag\xF3 productos (Yape Rudy)";
+      movsNuevos.push({
+        ...m,
+        cuenta: "empresa",
+        // +1ms: gana el merge contra la copia vieja de la nube
+        ts: (m.ts || 0) + 1,
+        nota: nota.slice(0, 80)
+      });
+      cambio = true;
+      continue;
+    }
+    if (esVivo && m.id.startsWith("ytrab_")) {
+      borradosNuevos = fusionarBorradosYape(borradosNuevos, { movs: [{ id: m.id, ts: ahora }] });
+      cambio = true;
+      continue;
+    }
+    movsNuevos.push(m);
+  }
+  if (!cambio) return;
+  estado = normalizar({ movs: movsNuevos, ...borradosNuevos.movs.length ? { borrados: borradosNuevos } : {} });
+  persistirLocal();
+  emitir();
+  await guardarRemoto(uid);
 }
 async function sincronizarPagoTrabajo(uid, datos) {
   try {

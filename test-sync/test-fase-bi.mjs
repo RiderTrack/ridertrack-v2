@@ -8,8 +8,8 @@
 // cliente me pagó 69.0, que vaya directo al yape de la empresa,
 // igualito como la app de trabajo calcula solita.»
 // Corre con: node test-sync/test-fase-bi.mjs
-//   G0. yapeCore puro: planPagoTrabajo (yape-plin→empresa ·
-//       yape-rudy→personal+origen · otro método→retira) con ids
+//   G0. yapeCore puro: planPagoTrabajo (💜 FASE BK: yape-rudy→
+//       empresa · yape-plin/POS/transf.→NADA · otro método→retira) con ids
 //       FIJOS por día; planViajeIndriver (entero/neto/off/
 //       desmarcado/cancelado); modoYapeViajesDe; fechaLimaHoy
 //   G1. servicio aplicarChapeSync: crea sin duplicar, corregir
@@ -108,29 +108,32 @@ console.log('\n▶ G0 — planes puros: pago del trabajo y viaje de inDrive');
   } = core;
 
   // ── el pago del trabajo ──
-  // el ejemplo de Rudy: «este cliente me pagó 69.0» con el botón
-  // Yape/Plin (el de la EMPRESA) → va DIRECTO al Yape de la empresa
-  const p69 = planPagoTrabajo({ clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-plin', fecha: HOY });
-  ok('yape-plin 69 → chape EMPRESA (los productos se cobran ahí)',
+  // 💜 FASE BK (aclaración de Rudy 29-nov, ruta corregida): el botón
+  // YAPE RUDY es su OTRO Yape, el exclusivo de los cobros de clientes
+  // («yo separo la plata de los clientes en un yape») → el chape entra
+  // al Yape de la EMPRESA de la sección Yape; el Yape/Plin de la
+  // grilla se paga DIRECTO en las cuentas de la empresa — plata que
+  // NO es tuya → NO se anota en ningún Yape.
+  const p69 = planPagoTrabajo({ clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-rudy', fecha: HOY });
+  ok('yape-rudy 69 → chape EMPRESA (el Yape de los cobros de clientes)',
     p69.crear?.cuenta === 'empresa' && p69.crear?.monto === 69);
-  ok('yape-plin: nota «Cliente María — pagó productos»',
-    p69.crear?.nota === 'Cliente María — pagó productos');
-  ok('yape-plin: SIN origen (no es plata tuya)',
+  ok('yape-rudy: nota «Cliente María — pagó productos (Yape Rudy)»',
+    p69.crear?.nota === 'Cliente María — pagó productos (Yape Rudy)');
+  ok('yape-rudy: SIN origen (los chapes de empresa no llevan origen)',
     p69.crear?.origen === undefined);
-  ok('yape-plin: retira el chape del yape directo por si estaba',
-    p69.borrarIds.includes(idSyncPagoRudy(HOY, 7)) && p69.borrarIds.length === 1);
+  ok('yape-rudy: retira el chape de empresa viejo por si estaba',
+    p69.borrarIds.includes(idSyncPagoEmpresa(HOY, 7)) && p69.borrarIds.length === 1);
 
-  // yape-plin con monto 0 (no cobraba nada) → no crea
-  const p0 = planPagoTrabajo({ clienteId: 8, monto: 0, st: 'yape-plin', fecha: HOY });
-  ok('yape-plin monto 0 → no crea nada (pero retira lo viejo)',
-    !p0.crear && p0.borrarIds.includes(idSyncPagoRudy(HOY, 8)));
+  // yape-rudy con monto 0 (no cobraba nada) → no crea
+  const p0 = planPagoTrabajo({ clienteId: 8, monto: 0, st: 'yape-rudy', fecha: HOY });
+  ok('yape-rudy monto 0 → no crea nada (pero retira lo viejo)',
+    !p0.crear && p0.borrarIds.includes(idSyncPagoEmpresa(HOY, 8)));
 
-  // te yapearon DIRECTO a tu Yape personal → tu paga del trabajo
-  const pr = planPagoTrabajo({ clienteId: 9, nombre: 'Juan', monto: 25.5, st: 'yape-rudy', fecha: HOY });
-  ok('yape-rudy → chape PERSONAL con origen empresa (tu paga del trabajo)',
-    pr.crear?.cuenta === 'personal' && pr.crear?.origen === 'empresa' && pr.crear?.monto === 25.5);
-  ok('yape-rudy: retira el de la empresa por si estaba',
-    pr.borrarIds.includes(idSyncPagoEmpresa(HOY, 9)) && pr.borrarIds.length === 1);
+  // yape-plin / POS / transf. / J.Smith → plata de la EMPRESA, no tuya
+  const pl = planPagoTrabajo({ clienteId: 90, nombre: 'Rosa', monto: 69, st: 'yape-plin', fecha: HOY });
+  ok('yape-plin 69 → NO crea NADA (se paga directo en las cuentas de la empresa — no es plata tuya)',
+    !pl.crear && pl.borrarIds.length === 2 &&
+      pl.borrarIds.includes(idSyncPagoEmpresa(HOY, 90)) && pl.borrarIds.includes(idSyncPagoRudy(HOY, 90)));
 
   // cualquier otro método (efectivo, pendiente, fallido…) → retira todo
   for (const st of ['efectivo', 'pendiente', 'fallida', 'rechazado', 'empresa', 'pos', 'cambio', 'mixto', 'yape-efectivo']) {
@@ -140,8 +143,8 @@ console.log('\n▶ G0 — planes puros: pago del trabajo y viaje de inDrive');
       ok(`método ${st} → retira ambos chapes`, false, JSON.stringify(px));
     }
   }
-  ok('cualquier OTRO método (efectivo/pendiente/fallido…) → retira ambos, no crea',
-    ['efectivo', 'pendiente', 'fallida', 'rechazado', 'empresa', 'pos', 'cambio', 'mixto', 'yape-efectivo']
+  ok('cualquier OTRO método (efectivo/pendiente/POS/transf./J.Smith…) → retira ambos, no crea',
+    ['efectivo', 'pendiente', 'fallida', 'rechazado', 'empresa', 'pos', 'transferencia', 'jose-smith', 'pago-link', 'cambio', 'mixto', 'yape-efectivo', 'yape-plin']
       .every(st => {
         const px = planPagoTrabajo({ clienteId: 10, monto: 50, st, fecha: HOY });
         return !px.crear && px.borrarIds.length === 2;
@@ -198,14 +201,15 @@ console.log('\n▶ G1 — aplicarChapeSync: el pago de 69 entra SOLO al Yape de 
   arrancarYape('bi1');
   await esperarTick();
 
-  // el cliente paga 69 con el Yape/Plin de la empresa (el ejemplo de Rudy)
-  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-plin' });
+  // 💜 FASE BK: el cliente paga 69 con YAPE RUDY (tu Yape de cobros
+  // de clientes — el ejemplo de Rudy) → entra al Yape de la EMPRESA
+  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-rudy' });
   await esperarTick();
   let movs = snapshotYape().movs;
-  const chape = movs.find(m => m.id.startsWith('ytrab_') && m.id.endsWith('_7'));
-  ok('el chape nace con id fijo yape_2026-…_7', !!chape && chape.tipo === 'chape' && chape.cuenta === 'empresa');
-  ok('monto 69 y nota «Cliente María — pagó productos»',
-    chape?.monto === 69 && chape?.nota === 'Cliente María — pagó productos');
+  const chape = movs.find(m => m.id.startsWith('yrudy_') && m.id.endsWith('_7'));
+  ok('el chape nace con id fijo yrudy_…_7', !!chape && chape.tipo === 'chape' && chape.cuenta === 'empresa');
+  ok('monto 69 y nota «Cliente María — pagó productos (Yape Rudy)»',
+    chape?.monto === 69 && chape?.nota === 'Cliente María — pagó productos (Yape Rudy)');
   let s = core.saldosYape(movs);
   ok('saldo EMPRESA +69 · personal 0 (la plata de los productos es de ellos)',
     Math.abs(s.empresa - 69) < 0.001 && Math.abs(s.personal) < 0.001);
@@ -213,19 +217,19 @@ console.log('\n▶ G1 — aplicarChapeSync: el pago de 69 entra SOLO al Yape de 
 
   // re-marcar LO MISMO → NO duplica y NO gasta otro write
   const writesAntes = T.setDocCalls.length;
-  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-plin' });
+  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 69.0, st: 'yape-rudy' });
   await esperarTick();
   movs = snapshotYape().movs;
   ok('re-marcar idéntico: SIGUE siendo UN solo chape (id fijo, jamás duplica)',
-    movs.filter(m => m.id.startsWith('ytrab_') && m.id.endsWith('_7')).length === 1);
+    movs.filter(m => m.id.startsWith('yrudy_') && m.id.endsWith('_7')).length === 1);
   ok('re-marcar idéntico: cero writes extra (la nube no se gasta)',
     T.setDocCalls.length === writesAntes);
 
   // corregir el monto 69 → 80 → REEMPLAZA (no suma)
-  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 80, st: 'yape-plin' });
+  await sincronizarPagoTrabajo('bi1', { clienteId: 7, nombre: 'María', monto: 80, st: 'yape-rudy' });
   await esperarTick();
   movs = snapshotYape().movs;
-  const corregido = movs.filter(m => m.id.startsWith('ytrab_') && m.id.endsWith('_7'));
+  const corregido = movs.filter(m => m.id.startsWith('yrudy_') && m.id.endsWith('_7'));
   ok('corregir el monto → REEMPLAZA (1 chape, 80, no 69+80)',
     corregido.length === 1 && corregido[0].monto === 80);
   s = core.saldosYape(movs);
@@ -236,20 +240,20 @@ console.log('\n▶ G1 — aplicarChapeSync: el pago de 69 entra SOLO al Yape de 
   await esperarTick();
   movs = snapshotYape().movs;
   ok('cambiar a efectivo → el chape se RETIRA',
-    !movs.some(m => m.id.startsWith('ytrab_') && m.id.endsWith('_7')));
+    !movs.some(m => m.id.startsWith('yrudy_') && m.id.endsWith('_7')));
   s = core.saldosYape(movs);
   ok('saldo empresa vuelve a 0 (nada fantasma)', Math.abs(s.empresa) < 0.001);
 
-  // te yapearon DIRECTO → personal con origen empresa
-  await sincronizarPagoTrabajo('bi1', { clienteId: 9, nombre: 'Juan', monto: 25.5, st: 'yape-rudy' });
+  // 💜 FASE BK: yape-plin (el cliente le pagó a las CUENTAS de la
+  // empresa) → NO se anota en NINGÚN Yape (plata que no es tuya)
+  await sincronizarPagoTrabajo('bi1', { clienteId: 9, nombre: 'Juan', monto: 25.5, st: 'yape-plin' });
   await esperarTick();
   movs = snapshotYape().movs;
-  const directo = movs.find(m => m.id.startsWith('yrudy_') && m.id.endsWith('_9'));
-  ok('yape directo a vos → Yape PERSONAL + origen empresa (tu paga del trabajo)',
-    directo?.cuenta === 'personal' && directo?.origen === 'empresa' && directo?.monto === 25.5);
-  const r = core.resumenYape(movs, HOY);
-  ok('el resumen de HOY lo cuenta como «tu trabajo» (25.50)',
-    Math.abs(r.hoyChapesTrabajo - 25.5) < 0.001 && r.hoyNChapesTrabajo === 1);
+  ok('yape-plin → NINGÚN chape (la plata fue directo a la empresa)',
+    !movs.some(m => (m.id.startsWith('yrudy_') || m.id.startsWith('ytrab_')) && m.id.endsWith('_9')));
+  s = core.saldosYape(movs);
+  ok('saldos en 0 (la plata nunca pasó por tus Yapes)',
+    Math.abs(s.empresa) < 0.001 && Math.abs(s.personal) < 0.001);
 
   // ── el viaje de inDrive: ✓ entregado → Yape personal «Pagado por inDriver» ──
   const planV = core.planViajeIndriver({ id: 'v123', fecha: HOY, entregado: true, tarifa: 9, comision: 1.34, neto: 7.66, cliente: 'Ana', zona: 'San Juan' }, 'entero');
@@ -319,16 +323,17 @@ console.log('\n▶ G2 — fusión: lo retirado no resucita · los ids fijos sobr
   arrancarYape('bi2');
   await esperarTick();
 
-  // marcó yape-plin y después corrigió a efectivo → quedó el tombstone
-  await sincronizarPagoTrabajo('bi2', { clienteId: 5, nombre: 'Rosa', monto: 69, st: 'yape-plin' });
+  // 💜 FASE BK: marcó YAPE RUDY y después corrigió a efectivo → quedó el tombstone
+  await sincronizarPagoTrabajo('bi2', { clienteId: 5, nombre: 'Rosa', monto: 69, st: 'yape-rudy' });
   await esperarTick();
   await sincronizarPagoTrabajo('bi2', { clienteId: 5, nombre: 'Rosa', monto: 69, st: 'efectivo' });
   await esperarTick();
-  ok('retirado en el teléfono', !snapshotYape().movs.some(m => m.id.startsWith('ytrab_')));
+  ok('retirado en el teléfono', !snapshotYape().movs.some(m => m.id.startsWith('yrudy_')));
 
-  // la nube VIEJA (otro cel sin la corrección) lo manda de vuelta…
-  const idViejo = core.idSyncPagoEmpresa(core.fechaLimaHoy(), 5);
-  T.ultimoCb(docYape({ movs: [{ id: idViejo, tipo: 'chape', cuenta: 'empresa', monto: 69, ts: Date.now() - 60_000 }], at: Date.now() - 1000 }));
+  // la nube VIEJA (otro cel sin la corrección, versión BI/BJ con la
+  // ruta vieja) lo manda de vuelta como chape personal…
+  const idViejo = core.idSyncPagoRudy(core.fechaLimaHoy(), 5);
+  T.ultimoCb(docYape({ movs: [{ id: idViejo, tipo: 'chape', cuenta: 'personal', monto: 69, ts: Date.now() - 60_000 }], at: Date.now() - 1000 }));
   await esperarTick();
   ok('…y NO resucita (el tombstone gana)', !snapshotYape().movs.some(m => m.id === idViejo));
 
@@ -406,10 +411,10 @@ console.log('\n▶ G4 — versiones');
 {
   const pkg = readFileSync(path.join(REPO, 'package.json'), 'utf8');
   const aj = readFileSync(path.join(REPO, 'src/drivertrack/components/AjustesView.tsx'), 'utf8');
-  ok('package.json → 0.11.36', pkg.includes('"version": "0.11.36"'));
-  // 💜 FASE BJ: la versión siguió avanzando (0.11.36) — el texto de BI
-  ok('AjustesView → v0.11.36 + FASE BJ en el changelog',
-    aj.includes('v0.11.36') && aj.includes('FASE BJ') && aj.includes('comprobante'));
+  ok('package.json → 0.11.37', pkg.includes('"version": "0.11.37"'));
+  // 💜 FASE BK: la versión siguió avanzando (0.11.37) — el texto de BI
+  ok('AjustesView → v0.11.37 + FASE BK en el changelog',
+    aj.includes('v0.11.37') && aj.includes('FASE BK') && aj.includes('Yape Rudy'));
 }
 
 console.log(`\n═══ RESULTADO: ${pass} ✓ · ${fail} ✗ ═══`);

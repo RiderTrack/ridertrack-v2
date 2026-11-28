@@ -1,10 +1,13 @@
 // ═══════════════════════════════════════════════════════════
 // 💜 YAPE — SERVICIO (FASE BI · v0.11.35)
 // Tus dos Yapes (el personal y el de la empresa) en un toque.
-// 💜 FASE BI — además de anotar a mano, la app anota SOLA:
-// los pagos del trabajo (yape-plin → empresa · yape-rudy →
-// personal) y los viajes entregados de inDrive (→ personal,
-// «Pagado por inDriver»).
+// 💜 FASE BI — además de anotar a mano, la app anota SOLA: los
+// pagos del trabajo con YAPE RUDY (→ Yape de la empresa — la
+// plata de los clientes que vos separás) y los viajes entregados
+// de inDrive (→ personal, «Pagado por inDriver»).
+// 💜 FASE BK — yape-plin / POS / transf. / J.Smith NO se anotan:
+// esa plata se paga directo en las cuentas de la empresa y no es
+// tuya; + migración auto-sanadora de lo anotado por BI/BJ.
 //
 // DÓNDE VIVE TODO (mismo patrón que caja.ts):
 //   · Núcleo puro de cálculo → utils/yapeCore.ts (testeable
@@ -304,7 +307,16 @@ export function arrancarYape(uid: string): () => void {
   estado = local ? normalizar(local) : { ...ESTADO_INICIAL };
   if (!local) persistirLocal();
   emitir();
-  void sincronizarRemoto(uid);
+  // 💜 FASE BK: tras el pull inicial, sanar la ruta vieja de BI/BJ
+  // (los yrudy_ que cayeron al personal pasan al Yape de la
+  // empresa y los ytrab_ se retiran — nunca fue plata tuya)
+  void (async () => {
+    try {
+      await sincronizarRemoto(uid);
+    } finally {
+      await migrarRutaYapeBK(uid);
+    }
+  })();
   suscribirRemoto(uid);
 
   return () => undefined; // el store vive mientras la app viva
@@ -329,6 +341,8 @@ export function suscribirYape(cb: () => void): () => void {
 export async function recargarYape(uid: string): Promise<void> {
   if (uidActual !== uid) arrancarYape(uid);
   await sincronizarRemoto(uid);
+  // 💜 FASE BK: refrescar también sana la ruta vieja (manual)
+  await migrarRutaYapeBK(uid);
 }
 
 // ── Movimientos ──────────────────────────────────────────
@@ -489,14 +503,79 @@ export async function aplicarChapeSync(uid: string, plan: PlanChapeSync): Promis
 }
 
 /**
+ * 💜 FASE BK — MIGRACIÓN AUTO-SANADORA de la ruta vieja (BI/BJ).
+ * Las versiones BI/BJ anotaban los pagos del trabajo con la ruta
+ * INVERTIDA: el botón «Yape Rudy» entraba al Yape PERSONAL (❌ es
+ * tu Yape de COBROS DE CLIENTES → le toca el Yape de la empresa)
+ * y el «Yape/Plin» de la grilla entraba al Yape de la EMPRESA (❌
+ * esa plata se paga directo en las cuentas de la empresa, nunca
+ * fue tuya). Esta migración re-anota tu historial al modelo nuevo:
+ *   · chape vivo `yrudy_*` en personal → pasa al Yape de la
+ *     EMPRESA (nota «pagó productos (Yape Rudy)», sin origen)
+ *   · chape vivo `ytrab_*` en empresa → se ELIMINA con tombstone
+ *     (plata de la empresa que nunca estuvo en tus Yapes)
+ * Lo que VOS borraste a mano NO resucita (el tombstone gana).
+ * Idempotente: corre en cada arranque y solo escribe si cambia
+ * algo — el ts+1 del chape movido gana el merge contra la copia
+ * vieja de la nube → se sana solo en todos los celulares.
+ */
+async function migrarRutaYapeBK(uid: string): Promise<void> {
+  if (!uidActual) return;
+  const borrados = estado.borrados ?? BORRADO_YAPE_VACIO;
+  // solo lo VIVO: lo que el usuario borró a mano no resucita
+  const vivos = filtrarBorradosYape(estado.movs, borrados);
+  const ahora = Date.now();
+  const sufijoViejo = ' — te yapearon directo';
+  let cambio = false;
+  const movsNuevos: MovimientoYape[] = [];
+  let borradosNuevos = borrados;
+  for (const m of estado.movs) {
+    const esVivo = vivos.some((v) => v.id === m.id);
+    if (esVivo && m.id.startsWith('yrudy_') && m.cuenta === 'personal') {
+      // Yape Rudy = tu Yape de cobros → Yape de la EMPRESA
+      const nota =
+        m.nota && m.nota.endsWith(sufijoViejo)
+          ? `${m.nota.slice(0, -sufijoViejo.length)} — pagó productos (Yape Rudy)`
+          : m.nota || 'Cliente — pagó productos (Yape Rudy)';
+      movsNuevos.push({
+        ...m,
+        cuenta: 'empresa',
+        // +1ms: gana el merge contra la copia vieja de la nube
+        ts: (m.ts || 0) + 1,
+        nota: nota.slice(0, 80),
+      });
+      cambio = true;
+      continue;
+    }
+    if (esVivo && m.id.startsWith('ytrab_')) {
+      // se pagó directo a las cuentas de la empresa → retirar
+      borradosNuevos = fusionarBorradosYape(borradosNuevos, { movs: [{ id: m.id, ts: ahora }] });
+      cambio = true;
+      continue;
+    }
+    movsNuevos.push(m);
+  }
+  if (!cambio) return; // nada que sanar → cero writes
+  estado = normalizar({ movs: movsNuevos, ...(borradosNuevos.movs.length ? { borrados: borradosNuevos } : {}) });
+  persistirLocal();
+  emitir();
+  await guardarRemoto(uid);
+}
+
+/**
  * 💜 FASE BI — el pago del trabajo se anota/retira SOLO en el Yape
- * que le toca: el cliente pagó con el Yape/Plin de la EMPRESA →
- * entra al Yape de la empresa (los productos se cobran ahí); te
- * yapearon directo a vos → entra a tu Yape personal (tu paga del
- * trabajo). Cambiar el método retira el chape del Yape.
+ * que le toca. 💜 FASE BK (aclaración de Rudy 29-nov): el botón
+ * YAPE RUDY es tu OTRO Yape, el exclusivo de los cobros de
+ * clientes («yo separo la plata de los clientes en un yape») →
+ * entra al Yape de la EMPRESA de la sección Yape; yape-plin /
+ * POS / transferencia / J.Smith / pago-link se pagan DIRECTO en
+ * las cuentas de la empresa — plata que NO es tuya → no se anota
+ * en ningún Yape; efectivo / pendiente / fallido → tampoco.
+ * Cambiar el método retira el chape del Yape.
  * 💜 FASE BJ — devuelve el chape creado/actualizado (para que la
- * UI te avise con un toast A DÓNDE fue la plata: 🏢 empresa o 💜
- * tuya) o null si no se anotó nada (efectivo, retira…).
+ * UI te avise con un toast A DÓNDE fue la plata: 🏢 el de la
+ * empresa) o null si no se anotó nada (efectivo, yape-plin,
+ * retira…).
  */
 export async function sincronizarPagoTrabajo(
   uid: string,
