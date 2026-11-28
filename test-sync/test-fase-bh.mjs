@@ -320,9 +320,11 @@ console.log('\n▶ G3 — contrato de fuente (typo, selectores, colores, versió
   ok('yapeCore: OrigenYape exportado', coreSrc.includes("export type OrigenYape = 'indriver' | 'empresa'"));
 
   // 6) versión
-  ok('package.json → 0.11.34', pkg.includes('"version": "0.11.34"'));
-  ok('AjustesView muestra v0.11.34 (FASE BH)', aj.includes('v0.11.34') && aj.includes('yapearon'));
-  ok('AjustesView explica el fix del typo (adiós a la palabra vieja)', aj.includes('ya no dice') && aj.includes('te yapearon'));
+  // 💜 FASE BI: la versión siguió avanzando (0.11.35) — el texto de BH
+  // vive en el historial del repo; el guardian apunta a la actual
+  ok('package.json → 0.11.35', pkg.includes('"version": "0.11.35"'));
+  ok('AjustesView muestra v0.11.35 (FASE BI)', aj.includes('v0.11.35') && aj.includes('yapearon'));
+  ok('AjustesView explica la sincronización (todo se anota solo)', aj.includes('Pagado por inDriver') && aj.includes('Te yapearon'));
 }
 
 console.log(`\n═══ FASE BH: ${pass} ✓ · ${fail} ✗ ═══`);

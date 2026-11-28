@@ -1,9 +1,13 @@
 // ═══════════════════════════════════════════════════════════
-// 💜 YAPE CORE — RiderTrack V2 (FASE BH · v0.11.34)
+// 💜 YAPE CORE — RiderTrack V2 (FASE BI · v0.11.35)
 // Tus dos Yapes en un solo vistazo: el PERSONAL (tu cuenta) y
 // el de la EMPRESA. Núcleo PURO de cálculo, sin Firebase ni
 // React (mismo patrón que cajaCore) → se testea con Node
 // directamente.
+//
+// 💜 FASE BI — SINCRONIZACIÓN AUTOMÁTICA: los pagos del trabajo y
+// los viajes entregados de inDrive se anotan SOLOS en el Yape que
+// les toca, con id FIJO (por día) → re-marcar no duplica nunca:
 //
 // La plata se anota como MOVIMIENTOS y el saldo SIEMPRE sale de
 // la suma (nada se guarda suelto → nunca se des-cuadra):
@@ -392,3 +396,158 @@ export function fusionarMovs(a: MovimientoYape[], b: MovimientoYape[]): Movimien
 
 /** días que vive un tombstone en el store */
 export const MAX_DIAS_BORRADO_YAPE = 60;
+
+// ── 💜 FASE BI: sincronización automática (pagos y viajes → Yapes) ──
+
+/** el chape que la sincronización crea (id FIJO → nunca duplica) */
+export interface ChapeSync {
+  id: string;
+  cuenta: CuentaYape;
+  monto: number; // > 0
+  origen?: OrigenYape;
+  nota?: string;
+}
+
+/** el plan de sincronización: qué chape crear (con id fijo — el
+ *  mismo pedido/viaje siempre es EL MISMO chape) y cuáles retirar
+ *  (el método cambió → la plata fantasma no existe). Puro → se
+ *  testea con Node directo. */
+export interface PlanChapeSync {
+  crear?: ChapeSync;
+  borrarIds: string[];
+}
+
+/** fecha Lima de HOY (YYYY-MM-DD) — para los ids de sync del
+ *  trabajo: el mismo cliente puede pagar en días distintos y cada
+ *  día es UN chape distinto (nunca se pisan entre días). */
+export function fechaLimaHoy(): string {
+  try {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  } catch {
+    return fechaLocalDe(Date.now());
+  }
+}
+
+/** id fijo del chape de un pago del trabajo cobrado con el
+ *  Yape/Plin de la EMPRESA (los clientes pagan los productos ahí) */
+export function idSyncPagoEmpresa(fecha: string, clienteId: string | number): string {
+  const f = String(fecha || '').replace(/[^0-9-]/g, '').slice(0, 10);
+  return f ? `ytrab_${f}_${String(clienteId)}` : `ytrab_${String(clienteId)}`;
+}
+
+/** id fijo del chape de un pago del trabajo que te yapearon
+ *  DIRECTO a tu Yape personal (tu paga del trabajo) */
+export function idSyncPagoRudy(fecha: string, clienteId: string | number): string {
+  const f = String(fecha || '').replace(/[^0-9-]/g, '').slice(0, 10);
+  return f ? `yrudy_${f}_${String(clienteId)}` : `yrudy_${String(clienteId)}`;
+}
+
+/** id fijo del chape de un viaje de inDrive entregado (la fecha
+ *  es la del VIAJE — no cambia aunque lo marques pasada la
+ *  medianoche) */
+export function idSyncViajeIndriver(fecha: string, viajeId: string | number): string {
+  const f = String(fecha || '').replace(/[^0-9-]/g, '').slice(0, 10);
+  return f ? `yind_${f}_${String(viajeId)}` : `yind_${String(viajeId)}`;
+}
+
+/** 💜 FASE BI — el plan de un PAGO del trabajo: qué chape crear y
+ *  cuáles retirar para que el Yape refleje SIEMPRE el último método
+ *  marcado. yape-plin (el cliente pagó con el Yape/Plin de la
+ *  EMPRESA) → Yape de la empresa · yape-rudy (te yapearon directo a
+ *  vos) → tu Yape personal con origen "tu trabajo" · cualquier otro
+ *  método (efectivo, pendiente, fallido…) → se retira lo que
+ *  hubiera (la plata fantasma no existe). Puro → testeable. */
+export function planPagoTrabajo(opts: {
+  clienteId: string | number;
+  nombre?: string;
+  monto?: number | string;
+  st: string;
+  /** fecha Lima YYYY-MM-DD del día de la ruta (hoy) */
+  fecha: string;
+}): PlanChapeSync {
+  const idEmp = idSyncPagoEmpresa(opts.fecha, opts.clienteId);
+  const idRudy = idSyncPagoRudy(opts.fecha, opts.clienteId);
+  const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
+  const nombre = String(opts.nombre || '').trim().slice(0, 40) || 'Cliente';
+  const st = String(opts.st || '');
+  if (st === 'yape-plin') {
+    return {
+      crear:
+        monto > 0
+          ? { id: idEmp, cuenta: 'empresa', monto, nota: `Cliente ${nombre} — pagó productos` }
+          : undefined,
+      borrarIds: [idRudy],
+    };
+  }
+  if (st === 'yape-rudy') {
+    return {
+      crear:
+        monto > 0
+          ? { id: idRudy, cuenta: 'personal', monto, origen: 'empresa', nota: `Cliente ${nombre} — te yapearon directo` }
+          : undefined,
+      borrarIds: [idEmp],
+    };
+  }
+  return { borrarIds: [idEmp, idRudy] };
+}
+
+/** 💜 FASE BI — cómo se anotan los viajes entregados de inDrive en
+ *  tu Yape personal: 'entero' = lo que pagó el cliente (sin
+ *  descontar la comisión) · 'neto' = lo que queda después de la
+ *  comisión de inDrive · 'off' = no anotar automático. */
+export type ModoYapeViajes = 'entero' | 'neto' | 'off';
+
+/** default: ENTERO — la plata que de verdad entró al Yape (el
+ *  cliente paga el monto completo; la comisión sale del saldo
+ *  prepagado de inDrive, no del Yape). */
+export const MODO_YAPE_VIAJES_DEF: ModoYapeViajes = 'entero';
+
+/** sanea el modo crudo (config local/nube/backup) */
+export function modoYapeViajesDe(bruto: unknown): ModoYapeViajes {
+  return bruto === 'neto' || bruto === 'off' ? bruto : MODO_YAPE_VIAJES_DEF;
+}
+
+/** el viaje tal como lo necesita el plan (estructural: no
+ *  importa el tipo de DriverTrack, se testea con objetos planos) */
+export interface ViajeYapeLike {
+  id: string | number;
+  fecha?: string;
+  entregado?: boolean;
+  /** FASE AT: el pedido se canceló → no pagó nada */
+  canceladoPor?: unknown;
+  tarifa?: number | string;
+  comision?: number | string;
+  neto?: number | string;
+  cliente?: string;
+  zona?: string;
+}
+
+/** 💜 FASE BI — el plan de un VIAJE de inDrive: entregado → chape
+ *  en tu Yape PERSONAL con origen inDriver y nota «Pagado por
+ *  inDriver» (entero o neto según tu elección); desmarcado /
+ *  cancelado / borrado / 'off' → se retira. Puro → testeable. */
+export function planViajeIndriver(v: ViajeYapeLike | null | undefined, modo: unknown): PlanChapeSync {
+  const m = modoYapeViajesDe(modo);
+  const id = idSyncViajeIndriver(String(v?.fecha || ''), v?.id ?? '');
+  if (!v || !v.id || m === 'off' || !v.entregado || v.canceladoPor) {
+    return { borrarIds: [id] };
+  }
+  const tarifa = Math.round((Number(v.tarifa) || 0) * 100) / 100;
+  const neto =
+    Math.round(
+      ((Number(v.neto) || 0) > 0 ? Number(v.neto) : tarifa - (Number(v.comision) || 0)) * 100
+    ) / 100;
+  const monto = m === 'neto' ? neto : tarifa;
+  const partes = ['Pagado por inDriver'];
+  const cliente = String(v.cliente || '').trim().slice(0, 40);
+  const zona = String(v.zona || '').trim().slice(0, 40);
+  if (cliente) partes.push(cliente);
+  if (zona) partes.push(zona);
+  return {
+    crear:
+      monto > 0
+        ? { id, cuenta: 'personal', monto, origen: 'indriver', nota: partes.join(' · ').slice(0, 80) }
+        : undefined,
+    borrarIds: [],
+  };
+}

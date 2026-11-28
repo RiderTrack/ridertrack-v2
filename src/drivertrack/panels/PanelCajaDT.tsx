@@ -14,6 +14,9 @@ import { cargarConfig, cargarGastos, cargarViajes, guardarConfig, guardarGastos,
 import { mensajeCobroFinal, DatosCobro, qrDelMetodo, alivianarQrBase64, linkWhatsApp, normalizarCelular, vibrar, MetodoCobro } from '../utils';
 import { encolarAccionDT, escucharResultadoDT, uidDisponible } from '../services/robotBot';
 import { escucharImagenesDT, ImagenDT } from '../services/imagenesDT';
+// 💜 FASE BI: el viaje entregado se anota solo en el Yape personal —
+// borrarlo/editarlo acá (desde la Caja) también sincroniza
+import { syncViajeYape, quitarViajeYape } from '../services/yapeSyncDT';
 import CajaView from '../components/CajaView';
 import YapePanel from '../components/YapePanel';
 // 🟣 FASE R: ¿cómo le cobrás? (solo Yape / solo Plin / ambos)
@@ -92,6 +95,10 @@ export default function PanelCajaDT({ onToast }: Props) {
   }
 
   function eliminarViaje(id: string) {
+    // 💜 FASE BI: el chape del Yape se retira con el viaje (la plata
+    // fantasma no existe)
+    const borrado = viajes.find(v => v.id === id);
+    if (borrado) void quitarViajeYape(borrado);
     setViajes(prev => {
       const nuevo = prev.filter(v => v.id !== id);
       guardarViajes(nuevo);
@@ -109,6 +116,9 @@ export default function PanelCajaDT({ onToast }: Props) {
       guardarViajes(nuevo);
       return nuevo;
     });
+    // 💜 FASE BI: si el viaje editado está entregado, el chape del
+    // Yape se actualiza con la tarifa nueva (id fijo → no duplica)
+    void syncViajeYape(v, config.yapeViajes);
     vibrar(80);
     mostrarToast('✓ Viaje actualizado');
   }

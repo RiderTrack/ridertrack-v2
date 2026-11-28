@@ -65,6 +65,9 @@ import {
 import { getGoogleApiKey } from '../services/googleMaps';
 import { useAuth } from './useAuth';
 import type { ConfigRuta } from '../services/firestore';
+// 💜 FASE BI: el pago marcado se anota SOLO en el Yape que le toca
+// (yape-plin → empresa · yape-rudy → tu Yape personal)
+import { sincronizarPagoTrabajo } from '../services/yape';
 // 🙏 F3.44 → F3.46: "gracias por tu compra" automático
 // (regla: CADA método de pago dispara, UNA vez por cliente)
 import { ST_ENTREGADOS } from '../utils/cajaCore';
@@ -557,6 +560,22 @@ export function useClientes() {
         st: estado,
         hora,
         ...(decision.dispara ? { graciasEnviado: true } : {}),
+      });
+    }
+
+    // 💜 FASE BI — SINCRONIZAR CON LOS YAPES: el cliente pagó con el
+    // Yape/Plin de la EMPRESA → entra SOLO al Yape de la empresa (los
+    // productos se cobran ahí); te yapearon DIRECTO a vos → entra a tu
+    // Yape personal (tu paga del trabajo, origen «tu trabajo»);
+    // cualquier otro método retira el chape (la plata fantasma no
+    // existe). Id fijo por día → corregir el método reemplaza, jamás
+    // duplica, y se ve abajo en la historia con su origen y su nota.
+    if (user && previa) {
+      void sincronizarPagoTrabajo(user.uid, {
+        clienteId: previa.id,
+        nombre: previa.nombre,
+        monto: previa.cobrar,
+        st: estado,
       });
     }
 

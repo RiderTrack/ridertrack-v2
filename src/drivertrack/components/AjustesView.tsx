@@ -1566,7 +1566,7 @@ export default function AjustesView({
       </p>
 
       <p className="pb-2 text-center text-[10px] text-slate-500" data-testid="version-app">
-DriverTrack v0.11.34 (💜 MI YAPE MEJORADO: ya no dice «chapearon» — dice «te yapearon»; el DEPÓSITO a la empresa ahora se DESCUENTA del Yape de la empresa (la plata de los clientes es de ellos); cada yape se anota con su origen — 🚗 de inDriver, 🏢 de tu trabajo o 🛍 de un cliente al Yape de la empresa — y el panel de HOY muestra el desglose al toque; números BLANCOS y más GRANDES para verse con el sol encima · Lima, PE
+DriverTrack v0.11.35 (💜 FASE BI — TODO SE ANOTA SOLO: al marcar un viaje de inDrive ✓ entregado, lo que ganaste entra SOLITO a tu Yape personal — abajo en la historia dice «Te yapearon · 🚗 inDriver · Pagado por inDriver · cliente» — y VOS ELEGÍS si anota ENTERO (lo que pagó el cliente, sin descontar comisión) o NETO (lo que queda después de la comisión de inDrive) o nada, con el chip 💜 de la pestaña Viajes; en el TRABAJO, el cliente que paga con el Yape/Plin de la EMPRESA entra directo al Yape de la empresa («Cliente X — pagó productos») y el que te yapea directo a vos entra a tu Yape personal (tu paga del trabajo); desmarcar o cambiar el método RETIRA la plata — nada fantasma, y re-marcar jamás duplica · Lima, PE
       </p>
     </div>
   );

@@ -60,6 +60,10 @@ import { escucharImagenesDT, ImagenDT } from './services/imagenesDT';
 import { calcularRutaAB } from './services/rutaAB';
 // FASE K: saldo de la recarga semanal (chip comisión prepagada)
 import { estadoSaldo, textoDias } from './services/recarga';
+// 💜 FASE BI: el viaje entregado se anota SOLO en el Yape personal
+// («Pagado por inDriver», entero o neto según tu elección)
+import { syncViajeYape, quitarViajeYape } from './services/yapeSyncDT';
+import { modoYapeViajesDe, ModoYapeViajes } from '../utils/yapeCore';
 // FASE A2: el tema viene del TRABAJO — mismo toggle para toda la app
 import { useTema } from '../theme/useTema';
 import {
@@ -269,6 +273,9 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
   // FASE F: ✓ ENTREGA COMPLETADA — marca/desmarca con la hora en que
   // la hiciste. Viaja al otro cel por el sync de siempre (viajesParaNube
   // pasa el objeto completo) y alimenta el contador "X de Y" del día.
+  // 💜 FASE BI: además, lo que ganaste se anota SOLO en tu Yape
+  // PERSONAL («Pagado por inDriver», entero o neto según el chip 💜
+  // de esta pestaña). Desmarcar lo RETIRA — nada de plata fantasma.
   function toggleEntregado(id: string) {
     setViajes(prev =>
       prev.map(v =>
@@ -279,6 +286,18 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
           : v,
       ),
     );
+    const actual = viajes.find(v => v.id === id);
+    if (!actual) return;
+    const nuevo = actual.entregado
+      ? { ...actual, entregado: false as const, entregadoHora: undefined }
+      : { ...actual, entregado: true as const, entregadoHora: horaAhora() };
+    void syncViajeYape(nuevo, config.yapeViajes).then(mov => {
+      if (mov) {
+        mostrarToast(
+          `💜 S/ ${mov.monto.toFixed(2)} anotado en tu Yape personal (inDriver)`,
+        );
+      }
+    });
   }
 
   // FASE H: 📷 guarda la FOTO de la entrega (evidencia comprimida)
@@ -295,6 +314,22 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
     );
   }
 
+  // 💜 FASE BI: tu elección de cómo anotar los viajes entregados en
+  // el Yape personal (chip de esta pestaña) — se guarda en la config
+  // (viaja al otro cel y a los backups) y aplica a los viajes que
+  // marques DESDE AHÍ (los ya anotados quedan como están).
+  function cambiarModoYape(modo: ModoYapeViajes) {
+    if (modoYapeViajesDe(config.yapeViajes) === modo) return;
+    actualizarConfigDT({ ...config, yapeViajes: modo });
+    mostrarToast(
+      modo === 'off'
+        ? '💜 Los viajes ya no se anotan solos en el Yape'
+        : `💜 Los viajes entregados se anotan ${
+            modo === 'entero' ? 'ENTEROS (lo que pagó el cliente)' : 'NETOS (menos la comisión de inDrive)'
+          } en tu Yape`,
+    );
+  }
+
   // ✏️ EDITAR VIAJE YA CARGADO (pedido de Rudy): corrige
   // teléfonos/direcciones/tarifa/notas SIN borrar — el clásico es
   // "escaneé la captura y quedó el celular del que ENVÍA, pero
@@ -303,6 +338,9 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
   // automático lo persiste y el sync lo lleva al otro celular.
   function editarViaje(v: Viaje) {
     setViajes(prev => prev.map(x => (x.id === v.id ? v : x)));
+    // 💜 FASE BI: si el viaje editado está entregado, el chape del
+    // Yape se actualiza con la tarifa nueva (id fijo → no duplica)
+    void syncViajeYape(v, config.yapeViajes);
     vibrar(80);
     mostrarToast('✓ Viaje actualizado');
   }
@@ -663,6 +701,10 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
       estadoRef.current = null;
       setEstadoGPS(null);
     }
+    // 💜 FASE BI: el chape del Yape se retira con el viaje — la
+    // plata fantasma no existe
+    const borrado = viajes.find(v => v.id === id);
+    if (borrado) void quitarViajeYape(borrado);
     setViajes(prev => prev.filter(v => v.id !== id));
     mostrarToast('Viaje eliminado 🗑️');
   }
@@ -1107,6 +1149,55 @@ export default function DriverTrackView({ activa, onIrAYape, onIrAAjustes, pagoT
             </div>
           </div>
         )}
+
+        {/* 💜 FASE BI: qué se anota en tu Yape PERSONAL al marcar un
+            viaje ✓ entregado — entero (lo que pagó el cliente), neto
+            (lo que queda después de la comisión de inDrive) o no
+            anotar. Default: entero (la plata que de verdad entró).
+            Los ya anotados quedan como están; los nuevos salen con
+            el modo nuevo. El chape baja con origen 🚗 inDriver y se
+            ve en la historia: «Te yapearon · 🚗 inDriver · Pagado
+            por inDriver · cliente». */}
+        <div
+          className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3 py-2"
+          data-testid="chip-yape-viajes"
+        >
+          <p className="text-[11px] font-bold text-violet-200">
+            💜 Al marcar ✓ entregado, anotar en tu Yape personal
+          </p>
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+            {([
+              ['entero', 'Entero', 'lo que pagó el cliente'],
+              ['neto', 'Neto', 'menos la comisión de inDrive'],
+              ['off', 'No anotar', 'solo lo que anotes vos'],
+            ] as [ModoYapeViajes, string, string][]).map(([modo, titulo, sub]) => {
+              const activo = modoYapeViajesDe(config.yapeViajes) === modo;
+              return (
+                <button
+                  key={modo}
+                  onClick={() => cambiarModoYape(modo)}
+                  className={
+                    activo
+                      ? 'rounded-lg border border-violet-400 bg-violet-500 px-2 py-1.5 text-center text-[11px] font-black text-white shadow-md ring-1 ring-violet-400'
+                      : 'rounded-lg border border-slate-600 bg-slate-900 px-2 py-1.5 text-center text-[11px] font-bold text-slate-300 hover:border-violet-400/50 hover:text-violet-200'
+                  }
+                  data-testid={`boton-yape-viajes-${modo}`}
+                >
+                  {titulo}
+                  <span
+                    className={
+                      activo
+                        ? 'mt-0.5 block text-[9px] font-semibold text-violet-100'
+                        : 'mt-0.5 block text-[9px] font-semibold text-slate-400'
+                    }
+                  >
+                    {sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <ViajeList
           viajes={delDia}

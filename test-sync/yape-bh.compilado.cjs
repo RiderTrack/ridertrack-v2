@@ -78,11 +78,13 @@ var yape_exports = {};
 __export(yape_exports, {
   EVENTO_YAPE_REMOTA: () => EVENTO_YAPE_REMOTA,
   agregarMovimiento: () => agregarMovimiento,
+  aplicarChapeSync: () => aplicarChapeSync,
   arrancarYape: () => arrancarYape,
   eliminarMovimiento: () => eliminarMovimiento,
   fijarSaldo: () => fijarSaldo,
   hoyLocal: () => hoyLocal,
   recargarYape: () => recargarYape,
+  sincronizarPagoTrabajo: () => sincronizarPagoTrabajo,
   snapshotYape: () => snapshotYape,
   suscribirYape: () => suscribirYape,
   tieneMovimientos: () => tieneMovimientos
@@ -120,6 +122,13 @@ function hoyLocal() {
 }
 
 // src/utils/cajaCore.ts
+function fechaLocalDe(ts) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
+}
 var PLANTILLA_CUADRE_DEFECTO = [
   "\u{1F4B0} *CUADRE DEL D\xCDA \u2014 {nombre}*",
   "\u{1F4C5} {fecha}",
@@ -277,6 +286,41 @@ function fusionarMovs(a, b) {
   return Array.from(mapa.values()).sort((x, y) => (y.ts || 0) - (x.ts || 0));
 }
 var MAX_DIAS_BORRADO_YAPE = 60;
+function fechaLimaHoy() {
+  try {
+    return (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  } catch {
+    return fechaLocalDe(Date.now());
+  }
+}
+function idSyncPagoEmpresa(fecha, clienteId) {
+  const f = String(fecha || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  return f ? `ytrab_${f}_${String(clienteId)}` : `ytrab_${String(clienteId)}`;
+}
+function idSyncPagoRudy(fecha, clienteId) {
+  const f = String(fecha || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  return f ? `yrudy_${f}_${String(clienteId)}` : `yrudy_${String(clienteId)}`;
+}
+function planPagoTrabajo(opts) {
+  const idEmp = idSyncPagoEmpresa(opts.fecha, opts.clienteId);
+  const idRudy = idSyncPagoRudy(opts.fecha, opts.clienteId);
+  const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
+  const nombre = String(opts.nombre || "").trim().slice(0, 40) || "Cliente";
+  const st = String(opts.st || "");
+  if (st === "yape-plin") {
+    return {
+      crear: monto > 0 ? { id: idEmp, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos` } : void 0,
+      borrarIds: [idRudy]
+    };
+  }
+  if (st === "yape-rudy") {
+    return {
+      crear: monto > 0 ? { id: idRudy, cuenta: "personal", monto, origen: "empresa", nota: `Cliente ${nombre} \u2014 te yapearon directo` } : void 0,
+      borrarIds: [idEmp]
+    };
+  }
+  return { borrarIds: [idEmp, idRudy] };
+}
 
 // src/services/yape.ts
 var EVENTO = "rt-yape-cambio";
@@ -518,15 +562,65 @@ async function eliminarMovimiento(uid, id) {
 function tieneMovimientos(caja) {
   return (caja.movs || []).some((m) => m.ts > 0);
 }
+async function aplicarChapeSync(uid, plan) {
+  if (uidActual !== uid) arrancarYape(uid);
+  uidActual = uidActual || uid;
+  const borrar = new Set((plan?.borrarIds || []).filter(Boolean));
+  const crear = plan?.crear && plan.crear.monto > 0 && plan.crear.id ? plan.crear : null;
+  if (crear) borrar.delete(crear.id);
+  const yaEsta = crear ? estado.movs.find((m) => m.id === crear.id) || null : null;
+  const existentes = estado.movs.filter((m) => borrar.has(m.id));
+  if (!existentes.length && (!crear || yaEsta && Math.abs(yaEsta.monto - crear.monto) < 5e-3)) {
+    return yaEsta;
+  }
+  let movs = estado.movs.filter((m) => !borrar.has(m.id));
+  if (yaEsta) movs = movs.filter((m) => m.id !== crear.id);
+  const ahora = Date.now();
+  if (crear) {
+    const mov = {
+      id: crear.id,
+      // nace DESPUÉS de cualquier tombstone propio que hubiera (quitar y
+      // re-marcar en el mismo milisegundo no puede matar al chape nuevo)
+      ts: Math.max(ahora, (estado.borrados?.movs.find((t) => t.id === crear.id)?.ts ?? 0) + 1),
+      cuenta: crear.cuenta === "empresa" ? "empresa" : "personal",
+      tipo: "chape",
+      monto: Math.round(crear.monto * 100) / 100
+    };
+    if (mov.cuenta === "personal" && (crear.origen === "indriver" || crear.origen === "empresa")) {
+      mov.origen = crear.origen;
+    }
+    const nota = (crear.nota || "").trim().slice(0, 80);
+    if (nota) mov.nota = nota;
+    movs = [mov, ...movs];
+  }
+  let borrados = estado.borrados ?? BORRADO_YAPE_VACIO;
+  for (const id of borrar) {
+    borrados = fusionarBorradosYape(borrados, { movs: [{ id, ts: ahora }] });
+  }
+  estado = normalizar({ movs, ...borrados.movs.length ? { borrados } : {} });
+  persistirLocal();
+  emitir();
+  await guardarRemoto(uid);
+  return crear ? estado.movs.find((m) => m.id === crear.id) || null : null;
+}
+async function sincronizarPagoTrabajo(uid, datos) {
+  try {
+    await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
+  } catch (e) {
+    console.warn("\u26A0\uFE0F Yape: el pago no se pudo sincronizar (queda anotarlo a mano)", e);
+  }
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   EVENTO_YAPE_REMOTA,
   agregarMovimiento,
+  aplicarChapeSync,
   arrancarYape,
   eliminarMovimiento,
   fijarSaldo,
   hoyLocal,
   recargarYape,
+  sincronizarPagoTrabajo,
   snapshotYape,
   suscribirYape,
   tieneMovimientos

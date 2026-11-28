@@ -187,10 +187,10 @@ console.log('\n7) 🔌 RutaView + acción al bot — TODO viaja pegado (lección
 console.log('\n8) 🔢 versión y changelog');
 {
   const pkg = leer('../package.json');
-  // 💜 FASE BG: versión actual 0.11.34
-check('package.json → 0.11.34', pkg.includes('"version": "0.11.34"'));
+  // 💜 FASE BI: la versión siguió avanzando (0.11.35) — el guardian apunta a la actual
+check('package.json → 0.11.35', pkg.includes('"version": "0.11.35"'));
   const aj = leer('../src/drivertrack/components/AjustesView.tsx');
-  check('AjustesView muestra la versión actual (0.11.34, FASE BG)', aj.includes('v0.11.34') && aj.includes('MI YAPE'));
+  check('AjustesView muestra la versión actual (0.11.35, FASE BI)', aj.includes('v0.11.35') && aj.includes('FASE BI'));
   const fs2 = leer('../src/services/firestore.ts');
   check('ConfigCuentas tiene ventasMensajes', fs2.includes('ventasMensajes?: MensajeVenta[]'));
 }

@@ -24,15 +24,23 @@ __export(yapeCore_exports, {
   ID_BASE_PERSONAL: () => ID_BASE_PERSONAL,
   MAX_DIAS_BORRADO_YAPE: () => MAX_DIAS_BORRADO_YAPE,
   MAX_MOVS: () => MAX_MOVS,
+  MODO_YAPE_VIAJES_DEF: () => MODO_YAPE_VIAJES_DEF,
   compactarMovs: () => compactarMovs,
   efectoDe: () => efectoDe,
+  fechaLimaHoy: () => fechaLimaHoy,
   filtrarBorradosYape: () => filtrarBorradosYape,
   fusionarBorradosYape: () => fusionarBorradosYape,
   fusionarMovs: () => fusionarMovs,
+  idSyncPagoEmpresa: () => idSyncPagoEmpresa,
+  idSyncPagoRudy: () => idSyncPagoRudy,
+  idSyncViajeIndriver: () => idSyncViajeIndriver,
   infoTipoYape: () => infoTipoYape,
+  modoYapeViajesDe: () => modoYapeViajesDe,
   movsDeFecha: () => movsDeFecha,
   normalizarMovs: () => normalizarMovs,
   nuevoMovId: () => nuevoMovId,
+  planPagoTrabajo: () => planPagoTrabajo,
+  planViajeIndriver: () => planViajeIndriver,
   podarBorradosYape: () => podarBorradosYape,
   resumenYape: () => resumenYape,
   saldosYape: () => saldosYape,
@@ -278,6 +286,70 @@ function fusionarMovs(a, b) {
   return Array.from(mapa.values()).sort((x, y) => (y.ts || 0) - (x.ts || 0));
 }
 var MAX_DIAS_BORRADO_YAPE = 60;
+function fechaLimaHoy() {
+  try {
+    return (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  } catch {
+    return fechaLocalDe(Date.now());
+  }
+}
+function idSyncPagoEmpresa(fecha, clienteId) {
+  const f = String(fecha || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  return f ? `ytrab_${f}_${String(clienteId)}` : `ytrab_${String(clienteId)}`;
+}
+function idSyncPagoRudy(fecha, clienteId) {
+  const f = String(fecha || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  return f ? `yrudy_${f}_${String(clienteId)}` : `yrudy_${String(clienteId)}`;
+}
+function idSyncViajeIndriver(fecha, viajeId) {
+  const f = String(fecha || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  return f ? `yind_${f}_${String(viajeId)}` : `yind_${String(viajeId)}`;
+}
+function planPagoTrabajo(opts) {
+  const idEmp = idSyncPagoEmpresa(opts.fecha, opts.clienteId);
+  const idRudy = idSyncPagoRudy(opts.fecha, opts.clienteId);
+  const monto = Math.round((Number(opts.monto) || 0) * 100) / 100;
+  const nombre = String(opts.nombre || "").trim().slice(0, 40) || "Cliente";
+  const st = String(opts.st || "");
+  if (st === "yape-plin") {
+    return {
+      crear: monto > 0 ? { id: idEmp, cuenta: "empresa", monto, nota: `Cliente ${nombre} \u2014 pag\xF3 productos` } : void 0,
+      borrarIds: [idRudy]
+    };
+  }
+  if (st === "yape-rudy") {
+    return {
+      crear: monto > 0 ? { id: idRudy, cuenta: "personal", monto, origen: "empresa", nota: `Cliente ${nombre} \u2014 te yapearon directo` } : void 0,
+      borrarIds: [idEmp]
+    };
+  }
+  return { borrarIds: [idEmp, idRudy] };
+}
+var MODO_YAPE_VIAJES_DEF = "entero";
+function modoYapeViajesDe(bruto) {
+  return bruto === "neto" || bruto === "off" ? bruto : MODO_YAPE_VIAJES_DEF;
+}
+function planViajeIndriver(v, modo) {
+  const m = modoYapeViajesDe(modo);
+  const id = idSyncViajeIndriver(String(v?.fecha || ""), v?.id ?? "");
+  if (!v || !v.id || m === "off" || !v.entregado || v.canceladoPor) {
+    return { borrarIds: [id] };
+  }
+  const tarifa = Math.round((Number(v.tarifa) || 0) * 100) / 100;
+  const neto = Math.round(
+    ((Number(v.neto) || 0) > 0 ? Number(v.neto) : tarifa - (Number(v.comision) || 0)) * 100
+  ) / 100;
+  const monto = m === "neto" ? neto : tarifa;
+  const partes = ["Pagado por inDriver"];
+  const cliente = String(v.cliente || "").trim().slice(0, 40);
+  const zona = String(v.zona || "").trim().slice(0, 40);
+  if (cliente) partes.push(cliente);
+  if (zona) partes.push(zona);
+  return {
+    crear: monto > 0 ? { id, cuenta: "personal", monto, origen: "indriver", nota: partes.join(" \xB7 ").slice(0, 80) } : void 0,
+    borrarIds: []
+  };
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   BORRADO_YAPE_VACIO,
@@ -285,15 +357,23 @@ var MAX_DIAS_BORRADO_YAPE = 60;
   ID_BASE_PERSONAL,
   MAX_DIAS_BORRADO_YAPE,
   MAX_MOVS,
+  MODO_YAPE_VIAJES_DEF,
   compactarMovs,
   efectoDe,
+  fechaLimaHoy,
   filtrarBorradosYape,
   fusionarBorradosYape,
   fusionarMovs,
+  idSyncPagoEmpresa,
+  idSyncPagoRudy,
+  idSyncViajeIndriver,
   infoTipoYape,
+  modoYapeViajesDe,
   movsDeFecha,
   normalizarMovs,
   nuevoMovId,
+  planPagoTrabajo,
+  planViajeIndriver,
   podarBorradosYape,
   resumenYape,
   saldosYape,

@@ -168,6 +168,14 @@ export interface ConfigDT {
   /** 💜 FASE BC: la LIBRERÍA de variantes guardadas por billetera
    *  (chips con nombre para cargar en un toque). */
   libreriaQr?: { yape?: { id: string; nombre: string; texto: string }[]; plin?: { id: string; nombre: string; texto: string }[] };
+  /** 💜 FASE BI: cómo se anotan en el Yape PERSONAL los viajes de
+   *  inDrive al marcarlos ✓ entregados: 'entero' = lo que pagó el
+   *  cliente (sin descontar la comisión — default: es la plata que
+   *  de verdad entró al Yape) · 'neto' = lo que queda después de la
+   *  comisión de inDrive · 'off' = no anotar automático. Se elige
+   *  en la pestaña Viajes de inDrive y viaja al otro cel con el sync
+   *  de la config y en los backups. */
+  yapeViajes?: 'entero' | 'neto' | 'off';
 }
 
 export interface ResumenDia {

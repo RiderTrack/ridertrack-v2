@@ -1,6 +1,10 @@
 // ═══════════════════════════════════════════════════════════
-// 💜 YAPE — SERVICIO (FASE BH · v0.11.34)
+// 💜 YAPE — SERVICIO (FASE BI · v0.11.35)
 // Tus dos Yapes (el personal y el de la empresa) en un toque.
+// 💜 FASE BI — además de anotar a mano, la app anota SOLA:
+// los pagos del trabajo (yape-plin → empresa · yape-rudy →
+// personal) y los viajes entregados de inDrive (→ personal,
+// «Pagado por inDriver»).
 //
 // DÓNDE VIVE TODO (mismo patrón que caja.ts):
 //   · Núcleo puro de cálculo → utils/yapeCore.ts (testeable
@@ -29,8 +33,10 @@ import {
   CuentaYape,
   MovimientoYape,
   OrigenYape,
+  PlanChapeSync,
   TipoMovYape,
   compactarMovs,
+  fechaLimaHoy,
   filtrarBorradosYape,
   fusionarBorradosYape,
   fusionarMovs,
@@ -38,6 +44,7 @@ import {
   MAX_MOVS,
   normalizarMovs,
   nuevoMovId,
+  planPagoTrabajo,
   podarBorradosYape,
   saldosYape,
   tombstoneMov,
@@ -415,6 +422,88 @@ export async function eliminarMovimiento(uid: string, id: string): Promise<void>
 /** ¿el usuario ya anotó algo alguna vez? (para vaciar bonito) */
 export function tieneMovimientos(caja: EstadoYape): boolean {
   return (caja.movs || []).some((m) => m.ts > 0);
+}
+
+// ── 💜 FASE BI: sincronización automática ────────────────
+
+/**
+ * 💜 FASE BI — aplica el PLAN de sincronización (los pagos del
+ * trabajo y los viajes entregados de inDrive se anotan SOLOS):
+ *   · plan.crear → se crea/actualiza con id FIJO (re-marcar o
+ *     re-marcar el método NO duplica: el mismo pedido/viaje de
+ *     ese día siempre es EL MISMO chape)
+ *   · plan.borrarIds → se eliminan con tombstone (cambiar el método
+ *     retira la plata — nada fantasma, ni acá ni en la nube)
+ * Devuelve el chape creado/actualizado (o null si el plan era solo
+ * retiro). El re-llamado con lo mismo no gasta writes de nube.
+ */
+export async function aplicarChapeSync(uid: string, plan: PlanChapeSync): Promise<MovimientoYape | null> {
+  if (uidActual !== uid) arrancarYape(uid);
+  uidActual = uidActual || uid;
+
+  const borrar = new Set((plan?.borrarIds || []).filter(Boolean));
+  const crear = plan?.crear && plan.crear.monto > 0 && plan.crear.id ? plan.crear : null;
+  if (crear) borrar.delete(crear.id); // nunca se borra el que se crea
+  const yaEsta = crear ? estado.movs.find((m) => m.id === crear.id) || null : null;
+  const existentes = estado.movs.filter((m) => borrar.has(m.id));
+
+  // nada nuevo y nada que borrar → cero writes (re-marcar no gasta nube)
+  if (!existentes.length && (!crear || (yaEsta && Math.abs(yaEsta.monto - crear.monto) < 0.005))) {
+    return yaEsta;
+  }
+
+  let movs = estado.movs.filter((m) => !borrar.has(m.id));
+  if (yaEsta) movs = movs.filter((m) => m.id !== crear!.id);
+  const ahora = Date.now();
+  if (crear) {
+    const mov: MovimientoYape = {
+      id: crear.id,
+      // nace DESPUÉS de cualquier tombstone propio que hubiera (quitar y
+      // re-marcar en el mismo milisegundo no puede matar al chape nuevo)
+      ts: Math.max(ahora, (estado.borrados?.movs.find((t) => t.id === crear.id)?.ts ?? 0) + 1),
+      cuenta: crear.cuenta === 'empresa' ? 'empresa' : 'personal',
+      tipo: 'chape',
+      monto: Math.round(crear.monto * 100) / 100,
+    };
+    // el origen solo viaja en los chapes personales (regla de siempre)
+    if (mov.cuenta === 'personal' && (crear.origen === 'indriver' || crear.origen === 'empresa')) {
+      mov.origen = crear.origen;
+    }
+    const nota = (crear.nota || '').trim().slice(0, 80);
+    if (nota) mov.nota = nota;
+    movs = [mov, ...movs];
+  }
+  // tombstones SOLO de lo retirado (el creado/actualizado gana por
+  // ts más nuevo en la fusión — su copia vieja de la nube no puede
+  // resucitar contra un ts mayor). 🩹 E2E: el estado puede NO tener
+  // borrados todavía (Yape recién nacido) → nunca undefined.
+  let borrados = estado.borrados ?? BORRADO_YAPE_VACIO;
+  for (const id of borrar) {
+    borrados = fusionarBorradosYape(borrados, { movs: [{ id, ts: ahora }] });
+  }
+  estado = normalizar({ movs, ...(borrados.movs.length ? { borrados } : {}) });
+  persistirLocal();
+  emitir();
+  await guardarRemoto(uid);
+  return crear ? (estado.movs.find((m) => m.id === crear.id) || null) : null;
+}
+
+/**
+ * 💜 FASE BI — el pago del trabajo se anota/retira SOLO en el Yape
+ * que le toca: el cliente pagó con el Yape/Plin de la EMPRESA →
+ * entra al Yape de la empresa (los productos se cobran ahí); te
+ * yapearon directo a vos → entra a tu Yape personal (tu paga del
+ * trabajo). Cambiar el método retira el chape del Yape.
+ */
+export async function sincronizarPagoTrabajo(
+  uid: string,
+  datos: { clienteId: string | number; nombre?: string; monto?: number | string; st: string }
+): Promise<void> {
+  try {
+    await aplicarChapeSync(uid, planPagoTrabajo({ ...datos, fecha: fechaLimaHoy() }));
+  } catch (e) {
+    console.warn('⚠️ Yape: el pago no se pudo sincronizar (queda anotarlo a mano)', e);
+  }
 }
 
 /** hoy en hora local (re-export de conveniencia para la UI) */

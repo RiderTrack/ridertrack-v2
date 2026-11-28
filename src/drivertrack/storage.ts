@@ -178,6 +178,11 @@ export function normalizarConfig(c: Partial<ConfigDT>): ConfigDT {
           plin: sanearLibreriaQr((libCruda as Record<string, unknown>).plin),
         }
       : undefined;
+  // 💜 FASE BI: el modo de anotar los viajes entregados en el Yape
+  // personal (entero/neto/off) — lo raro del storage/nube/backup
+  // cae al default ENTERO (lo que pagó el cliente)
+  const yapeViajes: 'entero' | 'neto' | 'off' =
+    resto.yapeViajes === 'neto' || resto.yapeViajes === 'off' ? resto.yapeViajes : 'entero';
   return {
     ...CONFIG_DEFECTO,
     ...resto,
@@ -195,6 +200,7 @@ export function normalizarConfig(c: Partial<ConfigDT>): ConfigDT {
     ...(mensajeQrYape.trim() ? { mensajeQrYape } : {}), // 💜 FASE BC
     ...(mensajeQrPlin.trim() ? { mensajeQrPlin } : {}), // 💜 FASE BC
     ...(libreriaQr ? { libreriaQr } : {}), // 💜 FASE BC
+    yapeViajes, // 💜 FASE BI: siempre presente y saneado
   };
 }
 
