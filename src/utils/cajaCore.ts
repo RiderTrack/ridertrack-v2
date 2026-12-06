@@ -33,6 +33,13 @@ export interface Gasto {
   monto: number;
   /** ¿con qué pagaste? efectivo = sale de la caja física */
   pago: 'efectivo' | 'yape';
+  /** 🔓 FASE BL: día al que PERTENECE este gasto (YYYY-MM-DD).
+   *  Sin esto, un gasto anotado HOY corrigiendo la caja de AYER
+   *  caía en la caja de hoy y el día corregido nunca cuadraba
+   *  (reporte de Rudy: «pongo lo que gasté para que me cuadre
+   *  otra vez… y desaparece»). Los gastos VIEJOS no traen el
+   *  campo → siguen cayendo en el día de su ts, como siempre. */
+  fecha?: string;
 }
 
 /** Cliente "like" — lo mínimo que la caja necesita de la ruta */
@@ -275,9 +282,18 @@ export function fechaLocalDe(ts: number): string {
   return `${y}-${m}-${dd}`;
 }
 
+/** 🔓 FASE BL: el día de un gasto — su campo `fecha` si lo trae
+ *  (gasto anotado corrigiendo la caja de OTRO día), si no el día
+ *  de su ts (como toda la vida). */
+export function fechaDeGasto(g: Gasto): string {
+  return typeof g?.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.fecha)
+    ? g.fecha
+    : fechaLocalDe(g?.ts || 0);
+}
+
 /** se queda solo con los gastos de esa fecha YYYY-MM-DD */
 export function gastosDeFecha(gastos: Gasto[], fechaISO: string): Gasto[] {
-  return (gastos || []).filter((g) => fechaLocalDe(g.ts) === fechaISO);
+  return (gastos || []).filter((g) => fechaDeGasto(g) === fechaISO);
 }
 
 /** ¿hay un cierre guardado de esa fecha? (el más reciente) */

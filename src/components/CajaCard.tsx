@@ -33,6 +33,8 @@ import {
   reabrirCaja,
   gastosDeHoy,
   cierreDeHoy,
+  // 🔓 FASE BL: la caja reabierta de otro día no se pierde
+  pendienteDeReabrir,
   EstadoCaja,
   EVENTO_CAJA_REMOTA,
 } from '../services/caja';
@@ -346,6 +348,28 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
   const hoyStr = hoyISO();
   const [fechaCierre, setFechaCierre] = useState<string>(hoyStr);
   const esOtroDia = fechaCierre !== hoyStr;
+
+  // ── 🔓 FASE BL: la caja reabierta de OTRO día se recuerda ──
+  // Reporte de Rudy: reabría la caja del día anterior, la corregía,
+  // le daba OK… y el día DESAPARECÍA (ni chip ni mensajito). El
+  // reabrir borra el cierre: si el re-cierre no llega, el día se
+  // pierde. Ahora el TELÉFONO recuerda el día reabierto (vive en
+  // localStorage) y el form vuelve armado con ESE día aunque se
+  // cierre el modal, se cambie de pantalla o se reinicie la app.
+  const pendiente = useMemo(() => {
+    if (!uid) return null;
+    const p = pendienteDeReabrir(uid);
+    if (!p || p.fecha === hoyStr) return null;
+    // ya se volvió a cerrar (acá o en tu otro celular) → cumplido
+    if (caja.cierres.some((c) => c.fecha === p.fecha)) return null;
+    return p.fecha;
+  }, [uid, caja.cierres, hoyStr]);
+  const [presetPendiente, setPresetPendiente] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendiente || presetPendiente === pendiente) return;
+    setPresetPendiente(pendiente);
+    setFechaCierre(pendiente); // el form vuelve armado con el día pendiente
+  }, [pendiente, presetPendiente]);
   const fechaMinCierre = useMemo(() => {
     const d = new Date(`${hoyStr}T00:00:00`);
     d.setDate(d.getDate() - MAX_DIAS_ATRAS_CIERRE);
@@ -354,6 +378,10 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
   }, [hoyStr]);
   // gastos DEL DÍA del cierre (hoy = los de siempre)
   const gastosCierre = useMemo(() => gastosDeFecha(caja.gastos, fechaCierre), [caja.gastos, fechaCierre]);
+  // 🔓 FASE BL: la sección de gastos muestra (y anota) los del día
+  // que estás cerrando — corrigiendo la caja de otro día veés SUS
+  // gastos y lo nuevo entra a esa caja; HOY → los de hoy, igual que siempre
+  const gastosSeccion = useMemo(() => (esOtroDia ? gastosCierre : gastosHoy), [esOtroDia, gastosCierre, gastosHoy]);
   // rutas finalizadas ese día (para cerrar la caja de un día atrás)
   const [clientesOtroDia, setClientesOtroDia] = useState<Cliente[] | null>(null);
   useEffect(() => {
@@ -454,10 +482,27 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
     setGuardando(true);
     try {
       const cat = categoriaInfo(gastoCat);
-      await agregarGasto(uid, { categoria: gastoCat, concepto: gastoConcepto, monto, pago: gastoPago });
+      // 🔓 FASE BL: si estás cerrando/corrigiendo la caja de OTRO
+      // día, el gasto PERTENECE a ese día — así «pongo lo que
+      // gasté para que me cuadre» por fin cuadra de verdad (antes
+      // caía en hoy y el día corregido quedaba descuadrado para
+      // siempre). Cerrando HOY → sin fecha → hoy, como siempre.
+      await agregarGasto(uid, {
+        categoria: gastoCat,
+        concepto: gastoConcepto,
+        monto,
+        pago: gastoPago,
+        ...(esOtroDia ? { fecha: fechaCierre } : {}),
+      });
       setGastoMonto('');
       setGastoConcepto('');
-      onShowToast?.('💸 Gasto anotado', `${cat.icono} ${cat.nombre} — ${formatearSoles(monto)} (${gastoPago})`, 'success');
+      onShowToast?.(
+        '💸 Gasto anotado',
+        esOtroDia
+          ? `${cat.icono} ${cat.nombre} — ${formatearSoles(monto)} (${gastoPago}) · caja del ${fechaCorta(fechaCierre)}`
+          : `${cat.icono} ${cat.nombre} — ${formatearSoles(monto)} (${gastoPago})`,
+        'success'
+      );
     } catch (e: any) {
       onShowToast?.('No se pudo anotar', e?.message || 'Quedó en el teléfono — reintenta', 'warning');
     } finally {
@@ -789,6 +834,23 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
   return (
     <div className="space-y-3">
       {!cierreVer && (<>
+      {/* ── 🔓 FASE BL: la caja reabierta que falta cerrar ──
+          el día no se pierde aunque salgas de la app: mientras
+          no la vuelvas a cerrar, este aviso te lo recuerda y el
+          form de abajo vuelve armado con ese día */}
+      {pendiente && (
+        <div
+          className="rounded-2xl border border-violet-500/40 bg-violet-500/10 px-3 py-2.5"
+          data-testid="banner-pendiente"
+        >
+          <p className="text-[11px] font-bold text-violet-300 leading-snug">
+            🔓 Caja del {fechaCorta(pendiente)} reabierta — falta volverla a cerrar
+          </p>
+          <p className="text-[10px] text-slate-400 leading-snug mt-0.5">
+            Anotá lo que falte (los gastos entran a ese día) y cerrala con la fecha {fechaCorta(pendiente)} — no se pierde aunque salgas de la app.
+          </p>
+        </div>
+      )}
       {/* ── Encabezado ── */}
       <div
         className={`rounded-2xl border p-3.5 ${
@@ -955,9 +1017,18 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
         </p>
       </div>
 
-      {/* ── Gastos de hoy ── */}
+      {/* ── Gastos del día (🔓 FASE BL: sigue al día del cierre —
+          corrigiendo la caja del 5-dic, los gastos que anotás
+          entran a ESA caja y por fin cuadra) ── */}
       <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-3">
-        <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-2">💸 Gastos de hoy</p>
+        <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-2">
+          {esOtroDia ? `💸 Gastos del ${fechaCorta(fechaCierre)} (la caja que estás cerrando)` : '💸 Gastos de hoy'}
+        </p>
+        {esOtroDia && (
+          <p className="text-[10px] text-amber-300/90 leading-snug -mt-1.5 mb-2">
+            🔓 Lo que anotes acá entra a la caja del {fechaCorta(fechaCierre)} — para que cuadre con lo que gastaste ese día.
+          </p>
+        )}
 
         {/* categorías */}
         <div className="flex flex-wrap gap-1.5 mb-2">
@@ -1025,11 +1096,11 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
         </div>
 
         {/* lista */}
-        {gastosHoy.length === 0 ? (
-          <p className="text-[10px] text-slate-600 mt-2">Sin gastos anotados hoy.</p>
+        {gastosSeccion.length === 0 ? (
+          <p className="text-[10px] text-slate-600 mt-2">{esOtroDia ? 'Sin gastos anotados ese día.' : 'Sin gastos anotados hoy.'}</p>
         ) : (
           <div className="mt-2 space-y-1 max-h-36 overflow-y-auto custom-scrollbar pr-0.5">
-            {gastosHoy.map((g) => {
+            {gastosSeccion.map((g) => {
               const cat = categoriaInfo(g.categoria);
               return (
                 <div key={g.id} className="flex items-center gap-2 bg-slate-800/50 rounded-lg px-2 py-1.5">

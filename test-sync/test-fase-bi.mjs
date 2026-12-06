@@ -411,10 +411,10 @@ console.log('\n▶ G4 — versiones');
 {
   const pkg = readFileSync(path.join(REPO, 'package.json'), 'utf8');
   const aj = readFileSync(path.join(REPO, 'src/drivertrack/components/AjustesView.tsx'), 'utf8');
-  ok('package.json → 0.11.37', pkg.includes('"version": "0.11.37"'));
-  // 💜 FASE BK: la versión siguió avanzando (0.11.37) — el texto de BI
-  ok('AjustesView → v0.11.37 + FASE BK en el changelog',
-    aj.includes('v0.11.37') && aj.includes('FASE BK') && aj.includes('Yape Rudy'));
+  ok('package.json → 0.11.38', pkg.includes('"version": "0.11.38"'));
+  // 💜 FASE BK: la versión siguió avanzando (0.11.38) — el texto de BI
+  ok('AjustesView → v0.11.38 + FASE BL en el changelog',
+    aj.includes('v0.11.38') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
 }
 
 console.log(`\n═══ RESULTADO: ${pass} ✓ · ${fail} ✗ ═══`);

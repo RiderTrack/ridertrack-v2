@@ -37,6 +37,7 @@ __export(cajaCore_exports, {
   cierreDeFecha: () => cierreDeFecha,
   etiquetaDiferencia: () => etiquetaDiferencia,
   fechaCorta: () => fechaCorta,
+  fechaDeGasto: () => fechaDeGasto,
   fechaLocalDe: () => fechaLocalDe,
   filtrarBorrados: () => filtrarBorrados,
   formatearSoles: () => formatearSoles,
@@ -164,8 +165,11 @@ function fechaLocalDe(ts) {
   const dd = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${dd}`;
 }
+function fechaDeGasto(g) {
+  return typeof g?.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(g.fecha) ? g.fecha : fechaLocalDe(g?.ts || 0);
+}
 function gastosDeFecha(gastos, fechaISO) {
-  return (gastos || []).filter((g) => fechaLocalDe(g.ts) === fechaISO);
+  return (gastos || []).filter((g) => fechaDeGasto(g) === fechaISO);
 }
 function cierreDeFecha(cierres, fechaISO) {
   const delDia = (cierres || []).filter((c) => c.fecha === fechaISO);
@@ -476,6 +480,7 @@ var MAX_DIAS_GASTO = 45;
   cierreDeFecha,
   etiquetaDiferencia,
   fechaCorta,
+  fechaDeGasto,
   fechaLocalDe,
   filtrarBorrados,
   formatearSoles,

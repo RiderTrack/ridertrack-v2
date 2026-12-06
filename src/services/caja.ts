@@ -36,6 +36,7 @@ import {
   MAX_DIAS_GASTO,
   PagoRutaCierre,
   cierreDeFecha,
+  fechaDeGasto,
   fechaLocalDe,
   filtrarBorrados,
   fusionarBorrados,
@@ -135,7 +136,9 @@ function podarGastos(gastos: Gasto[], cierres: CierreCaja[]): Gasto[] {
   return gastos.filter((g) => {
     if ((g.ts || 0) >= limite) return true; // reciente → se queda
     // viejo: se queda solo si tiene cierre guardado ese día
-    return fechasConCierre.has(fechaLocalDe(g.ts || 0));
+    // (🔒 FASE BL: usa fechaDeGasto — un gasto anotado para OTRO día
+    // cuenta para el día al que PERTENECE, no al de su ts)
+    return fechasConCierre.has(fechaDeGasto(g));
   });
 }
 
@@ -202,41 +205,70 @@ async function fusionarConNube(uid: string): Promise<EstadoCaja> {
   });
 }
 
+/** 🔒 FASE BL: cuánto espera el guardado a la nube antes de
+ * soltar (ms). Reporte de Rudy: reabría la caja de un día
+ * anterior, corregía y le día OK… y el día DESAPARECÍA. Causa:
+ * con datos móviles inestables el write de Firestore quedaba
+ * PENDIENTE indefinidamente → `guardando` quedaba clavado en
+ * true → anotar/cerrar hacían return silencioso → el cierre
+ * reabierto jamás se volvía a crear. Con este techo, la acción
+ * SIEMPRE termina: lo local ya quedó guardado (instantáneo) y la
+ * nube alcanza al siguiente write — la fusión la lleva completa. */
+const TIMEOUT_GUARDO_MS = 10_000;
+
 async function guardarRemoto(uid: string): Promise<void> {
   if (!uid || !db) return;
+  let reloj: ReturnType<typeof setTimeout> | null = null;
   try {
     // 🔄 FASE W: primero fundir con lo que haya en la nube —
     // cerrás la caja en este cel y el otro había agregado un
     // gasto: el write sube las DOS cosas (nada se pisa)
-    const fusion = await fusionarConNube(uid);
-    const at = Date.now();
-    atEscrito = at; // anti-eco: nuestro propio snapshot se ignora
-    await setDoc(
-      doc(db, 'usuarios', uid),
-      {
-        caja: {
-          fondo: fusion.fondo,
-          gastos: fusion.gastos.slice(0, 200),
-          cierres: fusion.cierres.slice(0, MAX_CIERRES),
-          // 🔄 FASE W: los tombstones viajan con la caja → el otro
-          // celular sabe qué no tiene que resucitar al fusionar
-          ...(fusion.borrados && (fusion.borrados.gastos.length || fusion.borrados.cierres.length)
-            ? { borrados: fusion.borrados }
-            : {}),
-          at,
-        },
-      },
-      { merge: true }
-    );
-    // lo fusionado también queda en el teléfono (por si la nube
-    // tenía algo que acá no llegó todavía — p. ej. tombstones)
-    if (JSON.stringify(fusion) !== JSON.stringify(estado)) {
-      estado = fusion;
-      persistirLocal();
-      emitir();
-    }
+    // 🔒 FASE BL: la fusión se aplica ANTES del setDoc (trae
+    // tombstones/remotos que no teníamos — es unión, jamás pisa
+    // lo local) y el setDoc corre con TECHO de tiempo: si la
+    // red se traga el write, la promesa igual resuelve y la UI
+    // nunca se congela. El write perdido lo lleva el próximo.
+    await Promise.race([
+      (async () => {
+        const fusion = await fusionarConNube(uid);
+        const at = Date.now();
+        atEscrito = at; // anti-eco: nuestro propio snapshot se ignora
+        // lo fusionado también queda en el teléfono (por si la nube
+        // tenía algo que acá no llegó todavía — p. ej. tombstones)
+        if (JSON.stringify(fusion) !== JSON.stringify(estado)) {
+          estado = fusion;
+          persistirLocal();
+          emitir();
+        }
+        await setDoc(
+          doc(db, 'usuarios', uid),
+          {
+            caja: {
+              fondo: fusion.fondo,
+              gastos: fusion.gastos.slice(0, 200),
+              cierres: fusion.cierres.slice(0, MAX_CIERRES),
+              // 🔄 FASE W: los tombstones viajan con la caja → el otro
+              // celular sabe qué no tiene que resucitar al fusionar
+              ...(fusion.borrados && (fusion.borrados.gastos.length || fusion.borrados.cierres.length)
+                ? { borrados: fusion.borrados }
+                : {}),
+              at,
+            },
+          },
+          { merge: true }
+        );
+      })(),
+      new Promise<void>((resolver) => {
+        reloj = setTimeout(() => {
+          console.warn('⚠️ Caja: la nube está lenta — quedó en el teléfono y sube en el próximo guardado');
+          resolver();
+        }, TIMEOUT_GUARDO_MS);
+      }),
+    ]);
   } catch (e) {
     console.warn('⚠️ Caja: no se pudo guardar en Firestore (queda en el teléfono)', e);
+  } finally {
+    if (reloj) clearTimeout(reloj);
   }
 }
 
@@ -341,6 +373,55 @@ function marcarGuardoLocal(uid: string) {
   }
 }
 
+// ── 🔓 FASE BL: la caja reabierta de OTRO día no se pierde ──
+// Reporte de Rudy: reabría la caja del día anterior, la corregía,
+// le daba OK… y el día desaparecía. El reabrir BORRA el cierre —
+// si el re-cierre nunca llega (OK tragado por la red lenta, o el
+// modal se cerró y el form olvidó el día), el día queda borrado
+// para siempre. El "pendiente" lo recuerda: vive en el teléfono
+// (sobrevive a remontajes del modal y a reinicios de la app) y la
+// UI lo usa para dejar el form listo con ESE día + un aviso.
+
+const CLAVE_PENDIENTE = (uid: string) => `rt_caja_pendiente_${uid}`;
+
+export interface PendienteReabrir {
+  /** día de la caja reabierta que falta cerrar (YYYY-MM-DD) */
+  fecha: string;
+  /** cuándo se reabrió (ms) — informativo */
+  at: number;
+}
+
+/** La caja reabierta que todavía falta cerrar (null si no hay) */
+export function pendienteDeReabrir(uid: string): PendienteReabrir | null {
+  try {
+    const raw = localStorage.getItem(CLAVE_PENDIENTE(uid));
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<PendienteReabrir>;
+    if (p && typeof p.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) {
+      return { fecha: p.fecha, at: Number(p.at) || 0 };
+    }
+  } catch {
+    // sin storage o JSON roto → no hay pendiente
+  }
+  return null;
+}
+
+function marcarPendiente(uid: string, fecha: string) {
+  try {
+    localStorage.setItem(CLAVE_PENDIENTE(uid), JSON.stringify({ fecha, at: Date.now() }));
+  } catch {
+    // sin storage: la UI igual preset por memoria esta sesión
+  }
+}
+
+function limpiarPendiente(uid: string) {
+  try {
+    localStorage.removeItem(CLAVE_PENDIENTE(uid));
+  } catch {
+    // sin storage
+  }
+}
+
 // ── API pública ──────────────────────────────────────────
 
 /**
@@ -414,15 +495,28 @@ export interface DatosGasto {
   concepto?: string;
   monto: number;
   pago?: 'efectivo' | 'yape';
+  /** 🔓 FASE BL: día al que PERTENECE el gasto (YYYY-MM-DD) —
+   *  cuando lo anotás corrigiendo la caja de OTRO día. Sin esto
+   *  el gasto caía en HOY y la caja corregida jamás cuadraba.
+   *  Omitido (o basura) → HOY, como toda la vida. */
+  fecha?: string;
 }
 
-/** Agrega un gasto de HOY. Devuelve el gasto creado. */
+/** Agrega un gasto. Sin `fecha` → de HOY (como siempre). Con
+ *  `fecha` → pertenece a ESE día (se congela en el cierre de ese
+ *  día y la caja corregida por fin cuadra). Devuelve el gasto. */
 export async function agregarGasto(uid: string, datos: DatosGasto): Promise<Gasto> {
   if (uidActual !== uid) arrancarCaja(uid);
   uidActual = uidActual || uid;
 
   const monto = Math.abs(Number(datos.monto) || 0);
   if (monto <= 0) throw new Error('El monto debe ser mayor a cero');
+
+  // 🔓 FASE BL: el día del gasto — solo si llega algo utilizable;
+  // basura o vacío → sin campo (cae en su ts = hoy, igual que siempre)
+  const hoy = hoyLocal();
+  const fechaBruta = typeof datos.fecha === 'string' ? datos.fecha.trim() : '';
+  const fechaGasto = /^\d{4}-\d{2}-\d{2}$/.test(fechaBruta) ? normalizarFechaCierre(fechaBruta, hoy) : '';
 
   const gasto: Gasto = {
     id: nuevoGastoId(),
@@ -431,6 +525,7 @@ export async function agregarGasto(uid: string, datos: DatosGasto): Promise<Gast
     concepto: (datos.concepto || '').trim().slice(0, 60),
     monto,
     pago: datos.pago === 'yape' ? 'yape' : 'efectivo',
+    ...(fechaGasto && fechaGasto !== hoy ? { fecha: fechaGasto } : {}),
   };
 
   estado = { ...estado, gastos: [gasto, ...estado.gastos] };
@@ -541,6 +636,10 @@ export async function cerrarCaja(uid: string, datos: DatosCierre): Promise<Cierr
   // 🔄 FASE W: normalizar aplica tombstones (p. ej. si el otro cel
   // reabrió después — y un re-cierre nuevo siempre sobrevive)
   estado = normalizar({ ...estado, cierres });
+  // 🔓 FASE BL: cerraste el día que estabas corrigiendo → el
+  // pendiente ya no hace falta (si era otro día, queda recordándote)
+  const pendiente = pendienteDeReabrir(uid);
+  if (pendiente && pendiente.fecha === fechaCierre) limpiarPendiente(uid);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
@@ -579,6 +678,12 @@ export async function reabrirCaja(uid: string, fecha?: string): Promise<void> {
     borrados: fusionarBorrados(estado.borrados, { gastos: [], cierres: [tombstoneCierre(dia)] }),
   };
   estado = normalizar(estado);
+  // 🔓 FASE BL: si reabriste OTRO día, queda el PENDIENTE — el
+  // día no se puede perder por un OK tragado o un form olvidado:
+  // el teléfono lo recuerda y el form vuelve armado con ese día
+  // hasta que lo vuelvas a cerrar (reabrir HOY no necesita nada —
+  // el form siempre arranca en HOY)
+  if (dia !== hoyLocal()) marcarPendiente(uid, dia);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
@@ -626,6 +731,10 @@ export async function cambiarFechaCierre(
     // el cierre con la fecha vieja queda "borrado" para la nube
     borrados: fusionarBorrados(estado.borrados, { gastos: [], cierres: [tombstoneCierre(vieja)] }),
   });
+  // 🔓 FASE BL: si moviste un cierre justo al día que estabas
+  // corrigiendo, ese día ya tiene su caja → pendiente cumplido
+  const pendiente = pendienteDeReabrir(uid);
+  if (pendiente && pendiente.fecha === nueva) limpiarPendiente(uid);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();

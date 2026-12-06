@@ -85,6 +85,7 @@ __export(caja_exports, {
   eliminarGasto: () => eliminarGasto,
   fijarFondo: () => fijarFondo,
   gastosDeHoy: () => gastosDeHoy,
+  pendienteDeReabrir: () => pendienteDeReabrir,
   reabrirCaja: () => reabrirCaja,
   recargarCaja: () => recargarCaja,
   snapshotCaja: () => snapshotCaja,
@@ -130,8 +131,11 @@ function fechaLocalDe(ts) {
   const dd = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${dd}`;
 }
+function fechaDeGasto(g) {
+  return typeof g?.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(g.fecha) ? g.fecha : fechaLocalDe(g?.ts || 0);
+}
 function gastosDeFecha(gastos, fechaISO) {
-  return (gastos || []).filter((g) => fechaLocalDe(g.ts) === fechaISO);
+  return (gastos || []).filter((g) => fechaDeGasto(g) === fechaISO);
 }
 function cierreDeFecha(cierres, fechaISO) {
   const delDia = (cierres || []).filter((c) => c.fecha === fechaISO);
@@ -283,7 +287,7 @@ function podarGastos(gastos, cierres) {
   const fechasConCierre = new Set(cierres.map((c) => c.fecha));
   return gastos.filter((g) => {
     if ((g.ts || 0) >= limite) return true;
-    return fechasConCierre.has(fechaLocalDe(g.ts || 0));
+    return fechasConCierre.has(fechaDeGasto(g));
   });
 }
 function normalizar(e) {
@@ -328,34 +332,48 @@ async function fusionarConNube(uid) {
     borrados: fusionarBorrados(estado.borrados, remoto.borrados)
   });
 }
+var TIMEOUT_GUARDO_MS = 1e4;
 async function guardarRemoto(uid) {
   if (!uid || !import_firebase.db) return;
+  let reloj = null;
   try {
-    const fusion = await fusionarConNube(uid);
-    const at = Date.now();
-    atEscrito = at;
-    await (0, import_firestore.setDoc)(
-      (0, import_firestore.doc)(import_firebase.db, "usuarios", uid),
-      {
-        caja: {
-          fondo: fusion.fondo,
-          gastos: fusion.gastos.slice(0, 200),
-          cierres: fusion.cierres.slice(0, MAX_CIERRES),
-          // 🔄 FASE W: los tombstones viajan con la caja → el otro
-          // celular sabe qué no tiene que resucitar al fusionar
-          ...fusion.borrados && (fusion.borrados.gastos.length || fusion.borrados.cierres.length) ? { borrados: fusion.borrados } : {},
-          at
+    await Promise.race([
+      (async () => {
+        const fusion = await fusionarConNube(uid);
+        const at = Date.now();
+        atEscrito = at;
+        if (JSON.stringify(fusion) !== JSON.stringify(estado)) {
+          estado = fusion;
+          persistirLocal();
+          emitir();
         }
-      },
-      { merge: true }
-    );
-    if (JSON.stringify(fusion) !== JSON.stringify(estado)) {
-      estado = fusion;
-      persistirLocal();
-      emitir();
-    }
+        await (0, import_firestore.setDoc)(
+          (0, import_firestore.doc)(import_firebase.db, "usuarios", uid),
+          {
+            caja: {
+              fondo: fusion.fondo,
+              gastos: fusion.gastos.slice(0, 200),
+              cierres: fusion.cierres.slice(0, MAX_CIERRES),
+              // 🔄 FASE W: los tombstones viajan con la caja → el otro
+              // celular sabe qué no tiene que resucitar al fusionar
+              ...fusion.borrados && (fusion.borrados.gastos.length || fusion.borrados.cierres.length) ? { borrados: fusion.borrados } : {},
+              at
+            }
+          },
+          { merge: true }
+        );
+      })(),
+      new Promise((resolver) => {
+        reloj = setTimeout(() => {
+          console.warn("\u26A0\uFE0F Caja: la nube est\xE1 lenta \u2014 qued\xF3 en el tel\xE9fono y sube en el pr\xF3ximo guardado");
+          resolver();
+        }, TIMEOUT_GUARDO_MS);
+      })
+    ]);
   } catch (e) {
     console.warn("\u26A0\uFE0F Caja: no se pudo guardar en Firestore (queda en el tel\xE9fono)", e);
+  } finally {
+    if (reloj) clearTimeout(reloj);
   }
 }
 async function sincronizarRemoto(uid) {
@@ -433,6 +451,31 @@ function marcarGuardoLocal(uid) {
   } catch {
   }
 }
+var CLAVE_PENDIENTE = (uid) => `rt_caja_pendiente_${uid}`;
+function pendienteDeReabrir(uid) {
+  try {
+    const raw = localStorage.getItem(CLAVE_PENDIENTE(uid));
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p && typeof p.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) {
+      return { fecha: p.fecha, at: Number(p.at) || 0 };
+    }
+  } catch {
+  }
+  return null;
+}
+function marcarPendiente(uid, fecha) {
+  try {
+    localStorage.setItem(CLAVE_PENDIENTE(uid), JSON.stringify({ fecha, at: Date.now() }));
+  } catch {
+  }
+}
+function limpiarPendiente(uid) {
+  try {
+    localStorage.removeItem(CLAVE_PENDIENTE(uid));
+  } catch {
+  }
+}
 function arrancarCaja(uid) {
   if (uidActual === uid) return () => void 0;
   desuscribirEscucha?.();
@@ -478,13 +521,17 @@ async function agregarGasto(uid, datos) {
   uidActual = uidActual || uid;
   const monto = Math.abs(Number(datos.monto) || 0);
   if (monto <= 0) throw new Error("El monto debe ser mayor a cero");
+  const hoy = hoyLocal();
+  const fechaBruta = typeof datos.fecha === "string" ? datos.fecha.trim() : "";
+  const fechaGasto = /^\d{4}-\d{2}-\d{2}$/.test(fechaBruta) ? normalizarFechaCierre(fechaBruta, hoy) : "";
   const gasto = {
     id: nuevoGastoId(),
     ts: Date.now(),
     categoria: datos.categoria || "otros",
     concepto: (datos.concepto || "").trim().slice(0, 60),
     monto,
-    pago: datos.pago === "yape" ? "yape" : "efectivo"
+    pago: datos.pago === "yape" ? "yape" : "efectivo",
+    ...fechaGasto && fechaGasto !== hoy ? { fecha: fechaGasto } : {}
   };
   estado = { ...estado, gastos: [gasto, ...estado.gastos] };
   persistirLocal();
@@ -550,6 +597,8 @@ async function cerrarCaja(uid, datos) {
   };
   const cierres = [cierre, ...estado.cierres.filter((c) => c.fecha !== cierre.fecha)].slice(0, MAX_CIERRES);
   estado = normalizar({ ...estado, cierres });
+  const pendiente = pendienteDeReabrir(uid);
+  if (pendiente && pendiente.fecha === fechaCierre) limpiarPendiente(uid);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
@@ -571,6 +620,7 @@ async function reabrirCaja(uid, fecha) {
     borrados: fusionarBorrados(estado.borrados, { gastos: [], cierres: [tombstoneCierre(dia)] })
   };
   estado = normalizar(estado);
+  if (dia !== hoyLocal()) marcarPendiente(uid, dia);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
@@ -596,6 +646,8 @@ async function cambiarFechaCierre(uid, fechaVieja, fechaNueva) {
     // el cierre con la fecha vieja queda "borrado" para la nube
     borrados: fusionarBorrados(estado.borrados, { gastos: [], cierres: [tombstoneCierre(vieja)] })
   });
+  const pendiente = pendienteDeReabrir(uid);
+  if (pendiente && pendiente.fecha === nueva) limpiarPendiente(uid);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
@@ -613,6 +665,7 @@ async function cambiarFechaCierre(uid, fechaVieja, fechaNueva) {
   eliminarGasto,
   fijarFondo,
   gastosDeHoy,
+  pendienteDeReabrir,
   reabrirCaja,
   recargarCaja,
   snapshotCaja,
