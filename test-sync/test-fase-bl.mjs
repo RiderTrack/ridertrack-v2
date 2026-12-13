@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// 🔓 TEST FASE BL — v0.11.38
+// 🔓 TEST FASE BL — v0.11.39
 // EL DÍA QUE REABRISTE NUNCA SE PIERDE.
 // Reporte de Rudy (6-dic): «cuando cierro caja un día anterior,
 // al día siguiente la reabro para modificarla, pongo la fecha del
@@ -23,7 +23,7 @@
 //   G3. 🔄 FASE W intacta: tombstones anti-resurrección +
 //       re-cierre nuevo sobrevive (regresión BG)
 //   G4. contrato de fuente: los 6 parches presentes en
-//       cajaCore/caja.ts/CajaCard + versiones 0.11.38
+//       cajaCore/caja.ts/CajaCard + versiones 0.11.39
 // ═══════════════════════════════════════════════════════════
 import { createRequire } from 'module';
 import path from 'path';
@@ -244,7 +244,8 @@ console.log('\n▶ G4 — contrato de fuente (cajaCore / caja.ts / CajaCard / ve
   })());
   ok('caja.ts: DatosGasto.fecha (gasto del día corregido)', /fecha\?: string;/.test(svS) && /día al que PERTENECE el gasto/.test(svS));
   ok('caja.ts: pendienteDeReabrir exportado', /export function pendienteDeReabrir/.test(svS));
-  ok('caja.ts: reabrirCaja marca pendiente de OTRO día', /if \(dia !== hoyLocal\(\)\) marcarPendiente\(uid, dia\)/.test(svS));
+  ok('caja.ts: reabrirCaja marca pendiente de OTRO día',
+    /if \(dia !== hoyLocal\(\)\) marcarPendiente\(uid, dia, cierreViejo\)/.test(svS));
   ok('caja.ts: cerrarCaja limpia el pendiente al cerrar ese día', /pendiente\.fecha === fechaCierre\) limpiarPendiente\(uid\)/.test(svS));
   ok('caja.ts: cambiarFechaCierre limpia pendiente al llegar a ese día', /pendiente\.fecha === nueva\) limpiarPendiente\(uid\)/.test(svS));
   ok('caja.ts: podarGastos usa fechaDeGasto', /fechasConCierre\.has\(fechaDeGasto\(g\)\)/.test(svS));
@@ -260,8 +261,8 @@ console.log('\n▶ G4 — contrato de fuente (cajaCore / caja.ts / CajaCard / ve
   ok('CajaCard: título de gastos según el día', /Gastos del \$\{fechaCorta\(fechaCierre\)\}/.test(uiS) && /Gastos de hoy/.test(uiS));
 
   // versiones
-  ok('package.json → 0.11.38', pkg.includes('"version": "0.11.38"'));
-  ok('AjustesView → v0.11.38 + FASE BL en el changelog', aj.includes('v0.11.38') && aj.includes('FASE BL'));
+  ok('package.json → 0.11.39', pkg.includes('"version": "0.11.39"'));
+  ok('AjustesView → v0.11.39 + FASE BL en el changelog', aj.includes('v0.11.39') && aj.includes('FASE BL'));
 }
 
 // ══ resumen ══

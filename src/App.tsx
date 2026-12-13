@@ -14,6 +14,9 @@ import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { AvatarPicker } from './components/AvatarPicker';
+// 🔄 FASE BN: actualizador in-app — banner de nueva versión arriba
+// del contenido (visible en todas las vistas), como el de MusicTrack
+import { BannerActualizacion } from './components/BannerActualizacion';
 import { WhatsAppModal } from './components/WhatsAppModal';
 // Fase 3.11: Medios — radio/Spotify/YouTube globales (siguen sonando al cambiar de pestaña)
 import { MediosProvider } from './components/medios/MediosProvider';
@@ -1048,6 +1051,9 @@ export default function App() {
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-64'
           }`}
         >
+          {/* 🔄 FASE BN: banner de actualización (si hay versión
+              nueva en GitHub) — se autodestruye si estás al día */}
+          <BannerActualizacion />
           {/* Fase 3.5: boundary por pestaña — un crash de vista no tumba
               la app ni deja la pantalla en blanco */}
           <VistaBoundary key={activeTab} nombre={NOMBRES_TAB[activeTab] || String(activeTab)}>

@@ -271,6 +271,44 @@ export function calcularDiferencia(esperado: number, contado: number): number {
   return contado - esperado;
 }
 
+/**
+ * 🔓 FASE BM — el resumen del RE-CIERRE de una caja reabierta.
+ * Reporte de Rudy (14-dic): reabría la caja del día anterior para
+ * corregirla y, con la ruta de HOY ya asignada, el cierre contaba
+ * los pedidos de HOY (o de los dos días juntos) — el monto no
+ * cuadraba nunca. Ahora los PEDIDOS del día NO se recalculan
+ * desde la ruta viva ni desde el historial (que puede tardar o
+ * fallar con datos móviles): salen CONGELADOS del cierre original
+ * — la ruta que ya habías terminado ese día. Solo los GASTOS se
+ * recalculan (los de la fecha: es lo que estás corrigiendo) y el
+ * fondo es el que ESE día arrancó. Puro: testeable con Node.
+ */
+export function resumenDeCierreReabierto(cierre: CierreCaja, gastos: Gasto[]): ResumenCaja {
+  let gastosEfectivo = 0;
+  let gastosDigital = 0;
+  for (const g of gastos || []) {
+    const monto = Math.abs(num(g.monto));
+    if (g.pago === 'yape') gastosDigital += monto;
+    else gastosEfectivo += monto;
+  }
+  const efectivoCobrado = num(cierre.efectivoCobrado);
+  const digitalRider = num(cierre.digitalRider);
+  const empresa = num(cierre.empresa);
+  return {
+    entregas: num(cierre.entregas),
+    efectivoCobrado,
+    digitalRider,
+    empresa,
+    cobradoTotal: efectivoCobrado + digitalRider + empresa,
+    gastosEfectivo,
+    gastosDigital,
+    nGastos: (gastos || []).length,
+    esperado: num(cierre.fondoInicial) + efectivoCobrado - gastosEfectivo,
+    netoDelDia: efectivoCobrado + digitalRider - gastosEfectivo - gastosDigital,
+    fallidos: num(cierre.fallidos),
+  };
+}
+
 // ── Filtros y helpers de gastos ───────────────────────────
 
 /** fecha local YYYY-MM-DD de un ts (ms) */

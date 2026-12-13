@@ -53,6 +53,7 @@ __export(cajaCore_exports, {
   nuevoPlantillaId: () => nuevoPlantillaId,
   podarBorrados: () => podarBorrados,
   resumenCajaDia: () => resumenCajaDia,
+  resumenDeCierreReabierto: () => resumenDeCierreReabierto,
   tombstoneCierre: () => tombstoneCierre,
   tombstoneGasto: () => tombstoneGasto
 });
@@ -157,6 +158,31 @@ function resumenCajaDia(clientes, gastos, fondo) {
 }
 function calcularDiferencia(esperado, contado) {
   return contado - esperado;
+}
+function resumenDeCierreReabierto(cierre, gastos) {
+  let gastosEfectivo = 0;
+  let gastosDigital = 0;
+  for (const g of gastos || []) {
+    const monto = Math.abs(num(g.monto));
+    if (g.pago === "yape") gastosDigital += monto;
+    else gastosEfectivo += monto;
+  }
+  const efectivoCobrado = num(cierre.efectivoCobrado);
+  const digitalRider = num(cierre.digitalRider);
+  const empresa = num(cierre.empresa);
+  return {
+    entregas: num(cierre.entregas),
+    efectivoCobrado,
+    digitalRider,
+    empresa,
+    cobradoTotal: efectivoCobrado + digitalRider + empresa,
+    gastosEfectivo,
+    gastosDigital,
+    nGastos: (gastos || []).length,
+    esperado: num(cierre.fondoInicial) + efectivoCobrado - gastosEfectivo,
+    netoDelDia: efectivoCobrado + digitalRider - gastosEfectivo - gastosDigital,
+    fallidos: num(cierre.fallidos)
+  };
 }
 function fechaLocalDe(ts) {
   const d = new Date(ts);
@@ -496,6 +522,7 @@ var MAX_DIAS_GASTO = 45;
   nuevoPlantillaId,
   podarBorrados,
   resumenCajaDia,
+  resumenDeCierreReabierto,
   tombstoneCierre,
   tombstoneGasto
 });

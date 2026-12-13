@@ -716,7 +716,7 @@ async function finalizarRuta(userId, clientes, tiempoRutaMs) {
   if (!import_firebase.db || !userId) return { backupNube: false };
   try {
     const total = clientes.length;
-    const fechaHoy = hoyISO();
+    const fechaHoy = (/* @__PURE__ */ new Date()).getHours() < 6 ? fechaLimaISO(new Date(Date.now() - 24 * 60 * 60 * 1e3)) : hoyISO();
     const desglose = desglosarCobros(clientes);
     const entregados = desglose.entregados;
     const fallidos = desglose.fallidos;

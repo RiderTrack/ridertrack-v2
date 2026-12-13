@@ -72,6 +72,7 @@ import {
   normalizarPlantillasCuadre,
   nuevoPlantillaId,
   resumenCajaDia,
+  resumenDeCierreReabierto,
 } from '../utils/cajaCore';
 
 type OnShowToast = (title: string, desc?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -356,14 +357,23 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
   // pierde. Ahora el TELÉFONO recuerda el día reabierto (vive en
   // localStorage) y el form vuelve armado con ESE día aunque se
   // cierre el modal, se cambie de pantalla o se reinicie la app.
-  const pendiente = useMemo(() => {
+  const pendienteInfo = useMemo(() => {
     if (!uid) return null;
     const p = pendienteDeReabrir(uid);
     if (!p || p.fecha === hoyStr) return null;
     // ya se volvió a cerrar (acá o en tu otro celular) → cumplido
     if (caja.cierres.some((c) => c.fecha === p.fecha)) return null;
-    return p.fecha;
+    return p;
   }, [uid, caja.cierres, hoyStr]);
+  const pendiente = pendienteInfo?.fecha ?? null;
+  // 🔓 FASE BM: la caja reabierta trae SU cierre original congelado
+  // → el re-cierre cuenta los pedidos DE ESE DÍA (la ruta que ya
+  // habías terminado), NUNCA la ruta viva de hoy ni el historial
+  // que puede tardar o fallar con datos móviles (reporte de Rudy:
+  // corregía la caja del miércoles y le contaba los pedidos del
+  // jueves — o de los dos días juntos — y el monto no cuadraba)
+  const cierrePendiente =
+    pendienteInfo?.cierre && fechaCierre === pendienteInfo.fecha ? pendienteInfo.cierre : null;
   const [presetPendiente, setPresetPendiente] = useState<string | null>(null);
   useEffect(() => {
     if (!pendiente || presetPendiente === pendiente) return;
@@ -403,12 +413,42 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
   const clientesCierre = esOtroDia
     ? (clientesOtroDia && clientesOtroDia.length > 0 ? clientesOtroDia : clientes)
     : clientes;
+  // 🔓 FASE BM: caja reabierta de otro día → el resumen sale del
+  // cierre ORIGINAL congelado (pedidos + fondo de ESE día) con
+  // los gastos actuales de esa fecha; sin pendiente congelado se
+  // calcula como siempre (FASE BE: rutas finalizadas ese día o la
+  // ruta viva que quedó sin cerrar)
   const resumenCierre = useMemo(
-    () => resumenCajaDia(clientesCierre, gastosCierre, caja.fondo),
-    [clientesCierre, gastosCierre, caja.fondo]
+    () =>
+      cierrePendiente
+        ? resumenDeCierreReabierto(cierrePendiente, gastosCierre)
+        : resumenCajaDia(clientesCierre, gastosCierre, caja.fondo),
+    [cierrePendiente, clientesCierre, gastosCierre, caja.fondo]
   );
-  // 🛵 FASE Q: la paga se congela con los pedidos del día del cierre
+  // 🛵 FASE Q/FASE BM: la paga se congela con los pedidos del día del
+  // cierre — en una caja reabierta, la CONGELADA de ese día
   const pagoRutaCierre = useMemo(() => calcularPagoPedidos(clientesCierre, cfgPago), [clientesCierre, cfgPago]);
+  const pagoRutaVer = cierrePendiente
+    ? {
+        cantidadNormal: cierrePendiente.pagoRuta?.cantidadNormal || 0,
+        cantidadLejos: cierrePendiente.pagoRuta?.cantidadLejos || 0,
+        cantidadRechazados: cierrePendiente.pagoRuta?.cantidadRechazados || 0,
+        total: cierrePendiente.pagoRuta?.total || 0,
+      }
+    : pagoRutaCierre;
+  // el fondo que muestra la fórmula: el DEL DÍA en una caja reabierta
+  const fondoCierreMostrar = cierrePendiente ? cierrePendiente.fondoInicial : caja.fondo;
+  // 🔓 FASE BM: la sección de abajo muestra el DÍA que se está
+  // cerrando — corrigiendo la caja del miércoles veés los números
+  // DEL MIÉRCOLES, no los de la ruta viva de hoy
+  const resumenDiaSeccion = esOtroDia ? resumenCierre : resumen;
+  const pagoRutaSeccion = esOtroDia
+    ? {
+        entregados: pagoRutaVer.cantidadNormal + pagoRutaVer.cantidadLejos,
+        cantidadRechazados: pagoRutaVer.cantidadRechazados,
+        total: pagoRutaVer.total,
+      }
+    : pagoRuta;
 
   // ── 📅 FASE BE: cambiarle la fecha a un cierre YA guardado ──
   const [editandoFechaDe, setEditandoFechaDe] = useState<string | null>(null);
@@ -536,28 +576,35 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
       // cuadre queda como en la FASE O/P (sin descuento).
       // 📅 FASE BE: con los pedidos del DÍA DEL CIERRE (pagoRutaCierre),
       // no de hoy — si cerrás la caja de ayer, tu paga es la de ayer.
-      const pagoRutaSnap: PagoRutaCierre | undefined = cfgPago.activo
-        ? {
-            activo: true,
-            cantidadNormal: pagoRutaCierre.cantidadNormal,
-            cantidadLejos: pagoRutaCierre.cantidadLejos,
-            // 💰 FASE BF: el medio de los rechazados se congela igual
-            cantidadRechazados: pagoRutaCierre.cantidadRechazados,
-            montoRechazados: pagoRutaCierre.montoRechazados,
-            tarifaNormal: cfgPago.tarifaNormal,
-            tarifaLejos: cfgPago.tarifaLejos,
-            total: pagoRutaCierre.total,
-          }
-        : undefined;
+      // 🔓 FASE BM: caja reabierta → la paga CONGELADA del cierre
+      // original (las tarifas y pedidos con los que ESE día cerró).
+      const pagoRutaSnap: PagoRutaCierre | undefined =
+        cierrePendiente?.pagoRuta
+          ? cierrePendiente.pagoRuta
+          : cfgPago.activo
+          ? {
+              activo: true,
+              cantidadNormal: pagoRutaCierre.cantidadNormal,
+              cantidadLejos: pagoRutaCierre.cantidadLejos,
+              // 💰 FASE BF: el medio de los rechazados se congela igual
+              cantidadRechazados: pagoRutaCierre.cantidadRechazados,
+              montoRechazados: pagoRutaCierre.montoRechazados,
+              tarifaNormal: cfgPago.tarifaNormal,
+              tarifaLejos: cfgPago.tarifaLejos,
+              total: pagoRutaCierre.total,
+            }
+          : undefined;
       // 📅 FASE BE: fechaCierre = el día que elegiste (default hoy) y
       // resumenCierre = los números de ese día (gastos y rutas de ese
       // día — no los de hoy)
+      // 🔓 FASE BM: el fondo viaja del DÍA en una caja reabierta
       const cierre = await cerrarCaja(uid, {
         contado,
         resumen: resumenCierre,
         nota: notaCierre,
         pagoRuta: pagoRutaSnap,
         fecha: fechaCierre,
+        ...(cierrePendiente ? { fondoInicial: cierrePendiente.fondoInicial } : {}),
       });
       const et = etiquetaDiferencia(cierre.diferencia);
       setContadoInput('');
@@ -993,27 +1040,48 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
 
       {/* ── Resumen del día ── */}
       <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-3">
-        <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1.5">📋 Resumen del día (vivo)</p>
-        {fila('💵', 'Efectivo cobrado (en tu caja)', formatearSoles(resumen.efectivoCobrado), 'text-emerald-300')}
-        {resumen.digitalRider !== 0 && fila('📱', 'Yape digital (no está en tu caja)', formatearSoles(resumen.digitalRider), 'text-violet-300')}
-        {resumen.empresa !== 0 && fila('🏪', 'Cobra la empresa directo', formatearSoles(resumen.empresa), 'text-slate-300')}
-        {fila('🧾', 'Total del día', formatearSoles(resumen.cobradoTotal), 'text-white')}
-        {fila('💸', `Gastos hoy (${resumen.nGastos})`, formatearSoles(resumen.gastosEfectivo + resumen.gastosDigital), 'text-orange-300')}
+        <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1.5" data-testid="titulo-ruta-cierre">
+          {esOtroDia ? `📋 Ruta del ${fechaCorta(fechaCierre)} (la caja que estás cerrando)` : '📋 Resumen del día (vivo)'}
+        </p>
+        {esOtroDia && cierrePendiente && (
+          <p className="text-[10px] text-violet-300/90 leading-snug -mt-1 mb-1.5">
+            🔓 Congelada del cierre original: los {resumenCierre.entregas} pedidos de ESE día (la ruta que ya habías terminado) — no los de hoy.
+          </p>
+        )}
+        {esOtroDia && !cierrePendiente && clientesOtroDia && clientesOtroDia.length === 0 && (
+          <div
+            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 mb-2"
+            data-testid="banner-ruta-no-encontrada"
+          >
+            <p className="text-[10px] font-bold text-amber-300 leading-snug">
+              ⚠️ No encontré la ruta finalizada del {fechaCorta(fechaCierre)} — esta caja va a contar la ruta que muestra HOY.
+            </p>
+            <p className="text-[9px] text-slate-400 leading-snug mt-0.5">
+              Si la ruta de ese día quedó guardada con otra fecha (p. ej. la terminaste después de medianoche), corregila en Historial → 📅 y volvé a cerrar esta caja.
+            </p>
+          </div>
+        )}
+        {fila('💵', 'Efectivo cobrado (en tu caja)', formatearSoles(resumenDiaSeccion.efectivoCobrado), 'text-emerald-300')}
+        {resumenDiaSeccion.digitalRider !== 0 && fila('📱', 'Yape digital (no está en tu caja)', formatearSoles(resumenDiaSeccion.digitalRider), 'text-violet-300')}
+        {resumenDiaSeccion.empresa !== 0 && fila('🏪', 'Cobra la empresa directo', formatearSoles(resumenDiaSeccion.empresa), 'text-slate-300')}
+        {fila('🧾', 'Total del día', formatearSoles(resumenDiaSeccion.cobradoTotal), 'text-white')}
+        {fila('💸', `Gastos ${esOtroDia ? 'del día' : 'hoy'} (${resumenDiaSeccion.nGastos})`, formatearSoles(resumenDiaSeccion.gastosEfectivo + resumenDiaSeccion.gastosDigital), 'text-orange-300')}
         {/* 🛵 FASE Q: tu paga por pedidos — solo con la temporada FASE D
             activa y entregas hechas; con S/0 la caja se ve igual que siempre.
             💰 FASE BF: los rechazados en puerta pagan el MEDIO y van
-            en la misma cifra (con su renglón aparte en el label). */}
-        {pagoRuta.total > 0 &&
-          fila('🛵', `Tu paga (${pagoRuta.entregados} pedidos${pagoRuta.cantidadRechazados > 0 ? ` + ${pagoRuta.cantidadRechazados} al medio` : ''})`, formatearSoles(pagoRuta.total), 'text-amber-300')}
-        {pagoRuta.cantidadRechazados > 0 && (
+            en la misma cifra (con su renglón aparte en el label).
+            🔓 FASE BM: cerrando otro día, la paga congelada de ESE día. */}
+        {pagoRutaSeccion.total > 0 &&
+          fila('🛵', `Tu paga (${pagoRutaSeccion.entregados} pedidos${pagoRutaSeccion.cantidadRechazados > 0 ? ` + ${pagoRutaSeccion.cantidadRechazados} al medio` : ''})`, formatearSoles(pagoRutaSeccion.total), 'text-amber-300')}
+        {pagoRutaSeccion.cantidadRechazados > 0 && (
           <p className="text-[9px] text-slate-600 leading-tight mt-1.5">
             💰 los rechazados en puerta pagan el MEDIO: S/ {(cfgPago.tarifaNormal / 2).toFixed(2)} normal · S/ {(cfgPago.tarifaLejos / 2).toFixed(2)} lejos — ya está adentro de la cifra de arriba.
           </p>
         )}
         <div className="border-t border-slate-700/60 my-1.5" />
-        {fila('🧮', 'Deberías tener en el bolsillo', formatearSoles(resumen.esperado), 'text-cyan-300 text-base')}
+        {fila('🧮', 'Deberías tener en el bolsillo', formatearSoles(resumenDiaSeccion.esperado), 'text-cyan-300 text-base')}
         <p className="text-[9px] text-slate-600 leading-tight mt-1.5">
-          fondo {formatearSoles(caja.fondo)} + efectivo cobrado {formatearSoles(resumen.efectivoCobrado)} − gastos en efectivo {formatearSoles(resumen.gastosEfectivo)}. El yape y lo de la empresa NO está en tu bolsillo.
+          fondo {formatearSoles(esOtroDia ? fondoCierreMostrar : caja.fondo)} + efectivo cobrado {formatearSoles(resumenDiaSeccion.efectivoCobrado)} − gastos en efectivo {formatearSoles(resumenDiaSeccion.gastosEfectivo)}. El yape y lo de la empresa NO está en tu bolsillo.
         </p>
       </div>
 
@@ -1458,7 +1526,7 @@ export const CajaCard: React.FC<CajaCardProps> = ({ uid, riderName, onShowToast 
             // 📅 FASE BE: con los números del DÍA ELEGIDO (resumenCierre)
             const contado = parsearSoles(contadoInput);
             if (contadoInput.trim() === '' || isNaN(contado)) return null;
-            const q = calcularCuadreEntrega({ contado, fondoInicial: caja.fondo, netoDelDia: resumenCierre.netoDelDia, pagoRuta: pagoRutaCierre.total });
+            const q = calcularCuadreEntrega({ contado, fondoInicial: fondoCierreMostrar, netoDelDia: resumenCierre.netoDelDia, pagoRuta: pagoRutaVer.total });
             return (
               <p className="text-[10px] text-slate-400 leading-relaxed mt-1.5">
                 → cuadre:{' '}

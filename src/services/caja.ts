@@ -389,6 +389,13 @@ export interface PendienteReabrir {
   fecha: string;
   /** cuándo se reabrió (ms) — informativo */
   at: number;
+  /** 🔓 FASE BM: el cierre ORIGINAL congelado (sus pedidos, fondo y
+   *  paga de ruta) — el re-cierre usa ESTOS números en vez de
+   *  recalcular la ruta desde fuentes vivas (que con la ruta nueva
+   *  de hoy ya asignada contaban los pedidos de HOY en la caja de
+   *  AYER — reporte de Rudy, 14-dic). Opcional: los pendientes
+   *  viejos sin él siguen funcionando como siempre. */
+  cierre?: CierreCaja;
 }
 
 /** La caja reabierta que todavía falta cerrar (null si no hay) */
@@ -398,7 +405,15 @@ export function pendienteDeReabrir(uid: string): PendienteReabrir | null {
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<PendienteReabrir>;
     if (p && typeof p.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) {
-      return { fecha: p.fecha, at: Number(p.at) || 0 };
+      return {
+        fecha: p.fecha,
+        at: Number(p.at) || 0,
+        // 🔓 FASE BM: el cierre congelado viaja con el pendiente —
+        // solo si viene un objeto con fecha real (basura → ignorado)
+        ...(p.cierre && typeof p.cierre === 'object' && typeof (p.cierre as CierreCaja).fecha === 'string'
+          ? { cierre: p.cierre as CierreCaja }
+          : {}),
+      };
     }
   } catch {
     // sin storage o JSON roto → no hay pendiente
@@ -406,9 +421,17 @@ export function pendienteDeReabrir(uid: string): PendienteReabrir | null {
   return null;
 }
 
-function marcarPendiente(uid: string, fecha: string) {
+function marcarPendiente(uid: string, fecha: string, cierre?: CierreCaja) {
   try {
-    localStorage.setItem(CLAVE_PENDIENTE(uid), JSON.stringify({ fecha, at: Date.now() }));
+    localStorage.setItem(
+      CLAVE_PENDIENTE(uid),
+      JSON.stringify({
+        fecha,
+        at: Date.now(),
+        // 🔓 FASE BM: los números de ESE día viajan con el pendiente
+        ...(cierre ? { cierre } : {}),
+      })
+    );
   } catch {
     // sin storage: la UI igual preset por memoria esta sesión
   }
@@ -580,6 +603,11 @@ export interface DatosCierre {
    *  día, aunque después cambies la config. Sin esto → cuadre de
    *  la FASE O/P (sin descuento). */
   pagoRuta?: PagoRutaCierre;
+  /** 🔓 FASE BM: el fondo inicial DEL DÍA que se está cerrando
+   *  (re-cierre de una caja reabierta: el fondo que ese día
+   *  arrancó, no el de HOY). Omitido → el fondo vivo de hoy,
+   *  como toda la vida. */
+  fondoInicial?: number;
 }
 
 /**
@@ -601,7 +629,12 @@ export async function cerrarCaja(uid: string, datos: DatosCierre): Promise<Cierr
   const cierre: CierreCaja = {
     fecha: fechaCierre,
     at: Date.now(),
-    fondoInicial: estado.fondo,
+    // 🔓 FASE BM: el fondo DEL DÍA cuando el re-cierre lo trae
+    // (caja reabierta) — si no, el vivo de hoy como siempre
+    fondoInicial:
+      typeof datos.fondoInicial === 'number' && Number.isFinite(datos.fondoInicial)
+        ? datos.fondoInicial
+        : estado.fondo,
     entregas: r.entregas,
     efectivoCobrado: r.efectivoCobrado,
     digitalRider: r.digitalRider,
@@ -683,7 +716,10 @@ export async function reabrirCaja(uid: string, fecha?: string): Promise<void> {
   // el teléfono lo recuerda y el form vuelve armado con ese día
   // hasta que lo vuelvas a cerrar (reabrir HOY no necesita nada —
   // el form siempre arranca en HOY)
-  if (dia !== hoyLocal()) marcarPendiente(uid, dia);
+  // 🔓 FASE BM: el pendiente se lleva el cierre ORIGINAL congelado
+  // → el re-cierre usa SUS pedidos (la ruta que ya habías
+  // terminado ese día), no la ruta viva de hoy.
+  if (dia !== hoyLocal()) marcarPendiente(uid, dia, cierreViejo);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();

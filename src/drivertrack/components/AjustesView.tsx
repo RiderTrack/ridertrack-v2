@@ -41,6 +41,14 @@ import {
   quitarImagenDT,
 } from '../services/imagenesDT';
 import { auth } from '../../services/firebase';
+// 🔄 FASE BN: actualizador in-app — chequeo manual de nueva versión
+import {
+  VERSION_APP,
+  buscarUltimaVersion,
+  esMasNueva,
+  abrirDescargaApk,
+  type InfoActualizacion,
+} from '../../services/actualizacion';
 import { armarMensajeCobro, armarMensajeFoto, qrDelMetodo, MENSAJE_FOTO_DEF, normalizarCelular } from '../utils';
 import type { Viaje } from '../types';
 
@@ -92,6 +100,28 @@ export default function AjustesView({
   onIrAYape,
 }: Props) {
   const [borrarConfirm, setBorrarConfirm] = useState(false);
+  // 🔄 FASE BN: actualizador — chequeo manual de nueva versión
+  const [buscandoUpdate, setBuscandoUpdate] = useState(false);
+  const [avisoUpdate, setAvisoUpdate] = useState('');
+  const [updateLista, setUpdateLista] = useState<InfoActualizacion | null>(null);
+  const buscarUpdate = async () => {
+    setBuscandoUpdate(true);
+    setAvisoUpdate('');
+    setUpdateLista(null);
+    try {
+      const info = await buscarUltimaVersion();
+      if (info && esMasNueva(info)) {
+        setUpdateLista(info);
+        setAvisoUpdate(`Hay una nueva: v${info.version} — descargala e instalala encima (tus datos quedan).`);
+      } else if (info) {
+        setAvisoUpdate(`✓ Ya tenés la última (v${VERSION_APP}).`);
+      } else {
+        setAvisoUpdate('No pude consultar GitHub — revisá tu internet y probá de nuevo.');
+      }
+    } finally {
+      setBuscandoUpdate(false);
+    }
+  };
   const [meta, setMeta] = useState(String(config.metaDiaria));
   const [comisiones, setComisiones] = useState({ ...config.comisiones });
   // FASE A2: tus datos para el robot (antes vivían en "Mi QR")
@@ -1557,6 +1587,35 @@ export default function AjustesView({
         )}
       </section>
 
+      {/* 🔄 FASE BN: actualización de la app — como en MusicTrack */}
+      <section className="rounded-2xl border border-slate-700 bg-slate-800/40 p-4">
+        <p className="text-xs font-bold text-slate-300">🔄 Actualización de la app</p>
+        <p className="mt-1 text-[11px] text-slate-400">
+          Tenés la <b className="text-slate-200">v{VERSION_APP}</b>. Al abrir la app te aviso solo si sale una nueva — y la descargás desde acá mismo, sin salir a buscar el link.
+        </p>
+        <button
+          onClick={() => void buscarUpdate()}
+          disabled={buscandoUpdate}
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600/80 hover:bg-emerald-600 disabled:opacity-50 py-2.5 text-xs font-bold text-white"
+          data-testid="boton-buscar-actualizacion"
+        >
+          {buscandoUpdate ? 'Buscando…' : '🔎 Buscar actualización ahora'}
+        </button>
+        {avisoUpdate && (
+          <p className="mt-2 text-[11px] font-semibold text-emerald-300" data-testid="aviso-actualizacion">
+            {avisoUpdate}
+          </p>
+        )}
+        {updateLista && (
+          <button
+            onClick={() => abrirDescargaApk(updateLista.urlApk)}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white"
+          >
+            ⬇️ Descargar v{updateLista.version}
+          </button>
+        )}
+      </section>
+
       {/* Todo se guarda solo (F-ID2.3) */}
       <p
         className="flex items-center justify-center gap-1.5 pb-1 text-center text-[11px] font-semibold text-emerald-400"
@@ -1566,7 +1625,7 @@ export default function AjustesView({
       </p>
 
       <p className="pb-2 text-center text-[10px] text-slate-500" data-testid="version-app">
-DriverTrack v0.11.38 (🔓 FASE BL — EL DÍA QUE REABRISTE NUNCA SE PIERDE: reabrías la caja de un día anterior para corregirla, ponías lo que gastaste, le dabas OK… y el día desaparecía por completo — ni chip ni mensajito para tu jefe (reporte de Rudy, 6-dic). Eran tres baches juntos: (1) con datos móviles inestables el guardado a la nube quedaba colgado y el OK se tragaba en silencio — el cierre reabierto jamás se volvía a crear; ahora el guardado tiene techo de 10 segundos y la acción SIEMPRE termina: lo local queda guardado al toque y la nube alcanza al siguiente guardado; (2) la fecha del día reabierto vivía solo en pantalla — si salías del menú de la caja se olvidaba y el cierre caía en hoy; ahora el TELÉFONO recuerda el día reabierto: al volver entrás con la fecha puesta y un aviso violeta «caja del X reabierta — falta volverla a cerrar» hasta que la cierres, aunque reinicies la app; (3) el gasto que anotabas corrigiendo la caja de ayer caía en HOY y el día corregido nunca cuadraba; ahora los gastos entran al día de la caja que estás cerrando («lo que anotes acá entra a la caja del X — para que cuadre») y el cierre lo congela con ese día. Los días que ya se te perdieron antes del update se recuperan re-cerrándolos a mano una vez · todo lo anterior INTACTO: el inDrive sigue anotando solo («Te yapearon · Pagado por inDriver» → tu Yape personal) y la ruta del Yape Rudy sigue entrando al Yape de la empresa · Lima, PE
+DriverTrack v0.11.39 (🔒 FASE BM — LA CAJA CORREGIDA CIERRA CON SU RUTA: reabrías la caja del día anterior para corregirla y, con la ruta nueva de HOY ya asignada, el re-cierre te contaba los pedidos de HOY — o de los dos días juntos — y el monto no cuadraba nunca (reporte de Rudy, 14-dic). Ahora los pedidos del re-cierre salen CONGELADOS del cierre original: la ruta que ya habías terminado ESE día, con su fondo y su paga — solo los gastos se recalculan, que es lo que estás corrigiendo. Además, la ruta que terminás pasada la medianoche se fecha como el día ANTERIOR (antes quedaba como de hoy y descuadraba las dos cajas) y, si no encuentro la ruta finalizada del día que vas a cerrar, te aviso ANTES de que cierres. 🔄 FASE BN — ACTUALIZACIÓN DENTRO DE LA APP como la de MusicTrack: al abrir la app te aviso si hay una versión nueva y la descargás con un botón — se instala ENCIMA y tu sesión, tu caja y tus datos quedan igual; también podés buscarla a mano en Ajustes → «Buscar actualización ahora» · todo lo anterior INTACTO: lo de la FASE BL (el día que reabriste nunca se pierde), el inDrive sigue anotando solo («Te yapearon · Pagado por inDriver» → tu Yape personal) y la ruta del Yape Rudy sigue entrando al Yape de la empresa · Lima, PE
       </p>
     </div>
   );

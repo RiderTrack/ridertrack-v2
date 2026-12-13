@@ -190,3 +190,25 @@ jobs:
           name: RiderTrackV2-APK
           path: RiderTrackV2.apk
           retention-days: 30
+
+      # 🔄 FASE BN: publicar el APK como RELEASE público (el link
+      # directo, sin login) — el actualizador DENTRO de la app lee
+      # releases/latest y compara la versión del tag (v0.11.39) con
+      # la instalada. Un release por versión: si el tag ya existe
+      # (re-run), sube el APK de nuevo encima (--clobber).
+      - name: Publicar Release con el APK (actualizador in-app)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          echo "📦 Publicando release ${TAG}…"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" RiderTrackV2.apk --clobber
+          else
+            gh release create "$TAG" RiderTrackV2.apk \
+              --title "RiderTrack V2 v${VERSION}" \
+              --notes "APK oficial de RiderTrack V2 v${VERSION}. Descargalo e instalalo ENCIMA del que tenés: tu sesión, tu caja y tus datos quedan igual." \
+              --latest
+          fi
+          echo "✅ Release listo: https://github.com/RiderTrack/ridertrack-v2/releases/latest"

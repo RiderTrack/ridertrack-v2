@@ -28,7 +28,7 @@ import {
   uploadBytesResumable,
   getDownloadURL,
 } from 'firebase/storage';
-import { hoyISO, desglosarCobros, conTotalesCorregidos } from '../utils/stats'; // ⚡ F3.48 fecha Lima · ⚡ F3.50 desglose único de cobros
+import { hoyISO, fechaLimaISO, desglosarCobros, conTotalesCorregidos } from '../utils/stats'; // ⚡ F3.48 fecha Lima · ⚡ F3.50 desglose único de cobros
 // 🩷 FASE BB: la biblioteca de mensajes de los chicos de venta vive
 // en config_empresa.ventasMensajes — el tipo es de los helpers puros
 import type { MensajeVenta } from '../utils/ventaMensajes';
@@ -532,7 +532,17 @@ export async function finalizarRuta(userId: string, clientes: Cliente[], tiempoR
     //  el Yape/Plin de la EMPRESA se sumaba como efectivo del
     //  RIDER y descuadraba la caja al cuadrar (bug real reportado:
     //  José Smith sí se descontaba, Yape Plin no).
-    const fechaHoy = hoyISO(); // ⚡ F3.48: HORA DE LIMA — antes usaba toISOString() (UTC) y después de las 7pm la ruta se guardaba como MAÑANA
+    // ⚡ F3.48: HORA DE LIMA — antes usaba toISOString() (UTC) y después
+    // de las 7pm la ruta se guardaba como MAÑANA
+    // 🔓 FASE BM: si terminás la ruta PASADA LA MEDIANOCHE (antes de
+    // las 6am), el registro se fecha como el DÍA ANTERIOR — esa es la
+    // ruta que corriste ANOCHE y pertenece a la caja de AYER.
+    // ANTES quedaba fechada HOY y: (a) la caja de AYER no la
+    // encontrabas al corregirla (contaba los pedidos de HOY o de
+    // los dos días juntos) y (b) la caja de HOY la contaba doble.
+    const fechaHoy = new Date().getHours() < 6
+      ? fechaLimaISO(new Date(Date.now() - 24 * 60 * 60 * 1000))
+      : hoyISO();
 
     const desglose = desglosarCobros(clientes);
     const entregados = desglose.entregados;

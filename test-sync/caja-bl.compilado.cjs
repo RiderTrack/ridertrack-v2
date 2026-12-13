@@ -458,15 +458,29 @@ function pendienteDeReabrir(uid) {
     if (!raw) return null;
     const p = JSON.parse(raw);
     if (p && typeof p.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) {
-      return { fecha: p.fecha, at: Number(p.at) || 0 };
+      return {
+        fecha: p.fecha,
+        at: Number(p.at) || 0,
+        // 🔓 FASE BM: el cierre congelado viaja con el pendiente —
+        // solo si viene un objeto con fecha real (basura → ignorado)
+        ...p.cierre && typeof p.cierre === "object" && typeof p.cierre.fecha === "string" ? { cierre: p.cierre } : {}
+      };
     }
   } catch {
   }
   return null;
 }
-function marcarPendiente(uid, fecha) {
+function marcarPendiente(uid, fecha, cierre) {
   try {
-    localStorage.setItem(CLAVE_PENDIENTE(uid), JSON.stringify({ fecha, at: Date.now() }));
+    localStorage.setItem(
+      CLAVE_PENDIENTE(uid),
+      JSON.stringify({
+        fecha,
+        at: Date.now(),
+        // 🔓 FASE BM: los números de ESE día viajan con el pendiente
+        ...cierre ? { cierre } : {}
+      })
+    );
   } catch {
   }
 }
@@ -566,7 +580,9 @@ async function cerrarCaja(uid, datos) {
   const cierre = {
     fecha: fechaCierre,
     at: Date.now(),
-    fondoInicial: estado.fondo,
+    // 🔓 FASE BM: el fondo DEL DÍA cuando el re-cierre lo trae
+    // (caja reabierta) — si no, el vivo de hoy como siempre
+    fondoInicial: typeof datos.fondoInicial === "number" && Number.isFinite(datos.fondoInicial) ? datos.fondoInicial : estado.fondo,
     entregas: r.entregas,
     efectivoCobrado: r.efectivoCobrado,
     digitalRider: r.digitalRider,
@@ -620,7 +636,7 @@ async function reabrirCaja(uid, fecha) {
     borrados: fusionarBorrados(estado.borrados, { gastos: [], cierres: [tombstoneCierre(dia)] })
   };
   estado = normalizar(estado);
-  if (dia !== hoyLocal()) marcarPendiente(uid, dia);
+  if (dia !== hoyLocal()) marcarPendiente(uid, dia, cierreViejo);
   persistirLocal();
   marcarGuardoLocal(uid);
   emitir();
