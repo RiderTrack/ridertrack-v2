@@ -410,10 +410,10 @@ console.log('\n▶ G5 — contrato de fuente (YapeCard / Sidebar / caja.ts / Caj
   ok('SV yape: escucha en vivo (FASE W)', svYape.includes('onSnapshot'));
   ok('SV yape: fijarSaldo exportado', /export async function fijarSaldo/.test(svYape));
 
-  ok('package.json → 0.11.39', pkg.includes('"version": "0.11.39"'));
+  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
   // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el texto de BG
   // vive en el historial del repo; el guardian apunta a la actual
-  ok('AjustesView muestra v0.11.39 con FASE BK', aj.includes('v0.11.39') && aj.includes('FASE BL'));
+  ok('AjustesView muestra v0.11.40 con FASE BK', aj.includes('v0.11.40') && aj.includes('FASE BL'));
 }
 
 console.log(`\n═══ FASE BG: ${pass} ✓ · ${fail} ✗ ═══`);

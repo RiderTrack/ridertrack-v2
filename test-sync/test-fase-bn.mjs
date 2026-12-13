@@ -1,10 +1,13 @@
 // ═══════════════════════════════════════════════════════════
-// 🔄 TEST FASE BN — v0.11.39
-// ACTUALIZADOR DENTRO DE LA APP (como el de MusicTrack):
-// consulta releases/latest del repo, compara semver con la
-// versión instalada, banner con botón Descargar y botón de
-// chequeo manual en Ajustes. El workflow publica el APK como
-// release público (link directo, sin login).
+// 🔄 TEST FASE BN+BO — v0.11.40
+// ACTUALIZADOR DENTRO DE LA APP (como el de MusicTrack) +
+// PANTALLITA QUE SALTA SOLA (FASE BO): consulta releases/latest
+// del repo, compara semver con la versión instalada y, si hay
+// nueva, al abrir la app salta el MODAL al centro «¡Hay una
+// nueva versión! — Actualizar ahora» (imposible de perder);
+// «Más tarde» lo cierra y queda el banner de recordatorio +
+// botón de chequeo manual en Ajustes. El workflow publica el
+// APK como release público (link directo, sin login).
 // Corre con: node test-sync/test-fase-bn.mjs
 // ═══════════════════════════════════════════════════════════
 import { createRequire } from 'module';
@@ -54,7 +57,7 @@ const releaseGitHub = (tag, conApk = true) => ({
     : [],
 });
 
-console.log('🔄 TEST FASE BN — v0.11.39\n');
+console.log('🔄 TEST FASE BN+BO — v0.11.40\n');
 
 // ══ N0. puro — semver y tags ══
 console.log('▶ N0 — versiones: comparar y limpiar tags');
@@ -74,13 +77,13 @@ console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
 {
   const fetchReal = globalThis.fetch;
   // release nuevo con APK → info completa
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.40') });
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.41') });
   let info = await buscarUltimaVersion();
-  ok('release con APK → versión 0.11.40 + link directo del .apk',
-    info && info.version === '0.11.40' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
+  ok('release con APK → versión 0.11.41 + link directo del .apk',
+    info && info.version === '0.11.41' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
 
-  // ¿es más nueva que la instalada? sí → banner
-  ok('esMasNueva: 0.11.40 > instalada → true', esMasNueva(info) === true);
+  // ¿es más nueva que la instalada? sí → pantallita + banner
+  ok('esMasNueva: 0.11.41 > instalada → true', esMasNueva(info) === true);
 
   // la MISMA versión → no molestar
   globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub(`v${VERSION_APP}`) });
@@ -93,7 +96,7 @@ console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
   ok('esMasNueva: 0.11.30 (más vieja) → false', esMasNueva(info) === false);
 
   // release SIN apk → null (no hay nada que descargar)
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.40', false) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.41', false) });
   ok('release sin APK → null', (await buscarUltimaVersion()) === null);
 
   // API caída (500) → null silencioso
@@ -124,7 +127,7 @@ console.log('\n▶ N3 — abrir el link del APK');
   let abierta = '';
   globalThis.window = { open: (url, target, feats) => { abierta = url; return true; } };
   ok('abrirDescargaApk abre el link en otra pestaña',
-    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.11.40/RiderTrackV2.apk') === true &&
+    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.11.41/RiderTrackV2.apk') === true &&
     abierta.includes('RiderTrackV2.apk'));
 
   // window.open que explota → false, sin trueno
@@ -175,9 +178,44 @@ console.log('\n▶ N4 — contrato de fuente (servicio / banner / App / Ajustes 
   ok('workflow: el artifact sigue subiéndose (regresión)', /actions\/upload-artifact@v4/.test(wfS));
 
   // versiones
-  ok('package.json → 0.11.39', pkg.includes('"version": "0.11.39"'));
-  ok('AjustesView → v0.11.39 + FASE BN en el changelog', ajS.includes('v0.11.39') && ajS.includes('FASE BN'));
+  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
+  ok('AjustesView → v0.11.40 + FASE BN en el changelog', ajS.includes('v0.11.40') && ajS.includes('FASE BN'));
 }
 
-console.log(`\n═══ FASE BN: ${pass} ✓ · ${fail} ✗ ═══`);
+// ══ N5. FASE BO — LA PANTALLITA: salta sola, actualizar ya ══
+console.log('\n▶ N5 — FASE BO: la pantallita de actualización');
+{
+  const leer = p => readFileSync(path.join(REPO, p), 'utf8');
+  const bnS = leer('src/components/BannerActualizacion.tsx');
+  const ajS = leer('src/drivertrack/components/AjustesView.tsx');
+
+  // el modal existe y está al centro de la pantalla
+  ok('modal: data-testid + role dialog (pantallita al centro)',
+    /data-testid="modal-actualizacion"/.test(bnS) && /role="dialog"/.test(bnS) && /fixed inset-0/.test(bnS));
+
+  // SALTA SOLA apenas abre la app (no la tenés que ir a buscar)
+  ok('modal: se abre SOLO al detectar versión nueva (setPantallitaAbierta(true) tras el chequeo)',
+    /setPantallitaAbierta\(true\)/.test(bnS) && /esMasNueva\(i\) && versionIgnorada\(\) !== i\.tag/.test(bnS));
+
+  // el botón grande «Actualizar ahora» descarga el APK
+  ok('modal: botón «Actualizar ahora» → abrirDescargaApk',
+    /data-testid="boton-actualizar-ahora"/.test(bnS) && /abrirDescargaApk\(info\.urlApk\)/.test(bnS) && /Actualizar ahora/.test(bnS));
+
+  // «Más tarde» cierra sin posponer: la próxima apertura vuelve a saltar
+  ok('modal: «Más tarde» cierra SIN posponer (la ✖ del banner es la única que pospone)',
+    /data-testid="boton-mas-tarde"/.test(bnS) && /Más tarde/.test(bnS) &&
+    (bnS.match(/ignorarVersion\(/g) || []).length === 1);
+
+  // cerrada la pantallita, el banner queda de recordatorio
+  ok('banner: sigue existiendo como recordatorio después del modal',
+    /data-testid="banner-actualizacion"/.test(bnS) && /data-testid="boton-descargar-actualizacion"/.test(bnS));
+
+  // tocar afuera NO te encierra: se cierra y seguís trabajando
+  ok('modal: tocar afuera lo cierra (no bloquea la app)', /onClick=\{\(\) => setPantallitaAbierta\(false\)\}/.test(bnS) && /stopPropagation/.test(bnS));
+
+  // Ajustes cuenta la novedad
+  ok('Ajustes: la sección menciona la pantallita', /pantallita/.test(ajS));
+}
+
+console.log(`\n═══ FASE BN+BO: ${pass} ✓ · ${fail} ✗ ═══`);
 process.exit(fail > 0 ? 1 : 0);

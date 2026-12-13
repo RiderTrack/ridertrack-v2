@@ -12,7 +12,7 @@
 // sigue la convención v0.11.39 → versión 0.11.39.
 // ═══════════════════════════════════════════════════════════
 
-export const VERSION_APP = '0.11.39';
+export const VERSION_APP = '0.11.40';
 
 const REPO_GITHUB = 'RiderTrack/ridertrack-v2';
 const CLAVE_IGNORADA = 'rt_actualizacion_ignorada';

@@ -71,8 +71,8 @@ const ajustes = leer('../src/drivertrack/components/AjustesView.tsx');
 const pkg = leer('../package.json');
 // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el texto de BD
 // vive en el historial del repo; el guardian apunta a la versión actual
-check('17. AjustesView dice la versión actual (0.11.39, FASE BK)', /DriverTrack v0\.11\.39/.test(ajustes));
-check('18. package.json 0.11.39', /"version": "0\.11\.39"/.test(pkg));
+check('17. AjustesView dice la versión actual (0.11.40, FASE BK)', /DriverTrack v0\.11\.40/.test(ajustes));
+check('18. package.json 0.11.40', /"version": "0\.11\.40"/.test(pkg));
 
 console.log(`\n${ok} ✓ · ${fail} ✗`);
 process.exit(fail ? 1 : 0);

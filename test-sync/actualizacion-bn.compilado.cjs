@@ -29,7 +29,7 @@ __export(actualizacion_exports, {
   versionIgnorada: () => versionIgnorada
 });
 module.exports = __toCommonJS(actualizacion_exports);
-var VERSION_APP = "0.11.39";
+var VERSION_APP = "0.11.40";
 var REPO_GITHUB = "RiderTrack/ridertrack-v2";
 var CLAVE_IGNORADA = "rt_actualizacion_ignorada";
 var TIMEOUT_MS = 8e3;

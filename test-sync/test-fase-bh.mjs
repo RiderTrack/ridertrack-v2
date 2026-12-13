@@ -322,8 +322,8 @@ console.log('\n▶ G3 — contrato de fuente (typo, selectores, colores, versió
   // 6) versión
   // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el texto de BH
   // vive en el historial del repo; el guardian apunta a la actual
-  ok('package.json → 0.11.39', pkg.includes('"version": "0.11.39"'));
-  ok('AjustesView muestra v0.11.39 (FASE BL)', aj.includes('v0.11.39') && aj.includes('FASE BL'));
+  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
+  ok('AjustesView muestra v0.11.40 (FASE BL)', aj.includes('v0.11.40') && aj.includes('FASE BL'));
   ok('AjustesView explica la sincronización (todo se anota solo)', aj.includes('Pagado por inDriver') && aj.includes('Te yapearon'));
 }
 

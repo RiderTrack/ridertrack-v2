@@ -249,8 +249,8 @@ console.log('\n▶ G3 — contrato de fuente (cajaCore / caja.ts / CajaCard / fi
     /new Date\(\)\.getHours\(\) < 6/.test(fsS) && /24 \* 60 \* 60 \* 1000/.test(fsS));
 
   // versiones
-  ok('package.json → 0.11.39', pkg.includes('"version": "0.11.39"'));
-  ok('AjustesView → v0.11.39 + FASE BM en el changelog', aj.includes('v0.11.39') && aj.includes('FASE BM'));
+  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
+  ok('AjustesView → v0.11.40 + FASE BM en el changelog', aj.includes('v0.11.40') && aj.includes('FASE BM'));
 }
 
 console.log(`\n═══ FASE BM: ${pass} ✓ · ${fail} ✗ ═══`);

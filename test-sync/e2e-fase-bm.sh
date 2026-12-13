@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════
-# 🔒 E2E FASE BM + 🔄 BN — v0.11.39 (contra el DIST compilado)
+# 🔒 E2E FASE BM + 🔄 BN+BO — v0.11.40 (contra el DIST compilado)
 # LA CAJA CORREGIDA CIERRA CON SU RUTA (no con la de hoy).
 # Reporte de Rudy (14-dic): reabría la caja del día anterior para
 # corregirla y, con la ruta de HOY ya asignada, el re-cierre
@@ -9,8 +9,9 @@
 # E2E SEGURO (cuenta de PRUEBA, cero toques a producción ni al
 # doc del bot):
 #   S1. login
-#   S2. 🔄 BN: fetch de GitHub stubeado (v0.11.40) → el banner de
-#       actualización aparece con el botón Descargar → posponer
+#   S2. 🔄 BO: fetch de GitHub stubeado (v0.11.41) → LA PANTALLITA
+#       salta SOLA al centro «¡Hay una nueva versión! — Actualizar
+#       ahora» → «Más tarde» la cierra y queda el banner → posponer
 #       queda recordado en el teléfono
 #   S3. cerrar la caja de AYER (fecha elegida) → congelar C1
 #   S4. EL FLUJO DE RUDY: reabrir AYER → el pendiente trae el
@@ -75,9 +76,10 @@ sleep 5
 agent-browser eval "(() => { localStorage.clear(); try { indexedDB.deleteDatabase('firebaseLocalStorageDb'); } catch(e) {} return 'sesion-limpiada'; })()" >/dev/null
 agent-browser reload >/dev/null
 sleep 7
-# 🔄 BN: stub de api.github.com ANTES de que monte el banner (que
-# monta al loguearse) — devuelve un release v0.11.40 con APK
-agent-browser eval "(() => { const f = window.fetch.bind(window); window.fetch = (u, o) => String(u).includes('api.github.com') ? Promise.resolve({ ok: true, json: async () => ({ tag_name: 'v0.11.40', body: 'e2e bm', published_at: '2026-12-14T12:00:00Z', assets: [{ name: 'RiderTrackV2.apk', browser_download_url: 'https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.11.40/RiderTrackV2.apk' }] }) }) : f(u, o); return 'stub-listo'; })()" >/dev/null
+# 🔄 BN+BO: stub de api.github.com ANTES de que monte el banner (que
+# monta al loguearse) — devuelve un release v0.11.41 con APK (la app
+# instalada es v0.11.40 → el chequeo ve una MÁS NUEVA → pantallita)
+agent-browser eval "(() => { const f = window.fetch.bind(window); window.fetch = (u, o) => String(u).includes('api.github.com') ? Promise.resolve({ ok: true, json: async () => ({ tag_name: 'v0.11.41', body: 'e2e bo', published_at: '2026-12-14T12:00:00Z', assets: [{ name: 'RiderTrackV2.apk', browser_download_url: 'https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.11.41/RiderTrackV2.apk' }] }) }) : f(u, o); return 'stub-listo'; })()" >/dev/null
 # 🔄 BN: limpiar el "posponer" de corridas anteriores (si no, el banner no debe aparecer)
 agent-browser eval "(() => { localStorage.removeItem('rt_actualizacion_ignorada'); return 'ok' })()" >/dev/null
 if esperar_selector "input[type=email]" 8; then
@@ -115,16 +117,23 @@ set_input_soles() { # $1 = "gasto" | "ultimo" (contado), $2 = valor
   sleep 0.8
 }
 
-echo "── 2. 🔄 BN — el banner de actualización (GitHub stubeado con v0.11.40)"
-if esperar_selector "[data-testid=banner-actualizacion]" 20; then ok "el banner de nueva versión aparece solo"; else fail "banner de actualización"; agent-browser screenshot /tmp/bm-s2-banner.png; fi
-if esperar_texto "Descargar v0.11.40" 8; then ok "dice v0.11.40 con botón Descargar"; else fail "texto del banner"; fi
-LINK_OK=$(agent-browser eval "((() => { const b=document.querySelector('[data-testid=boton-descargar-actualizacion]'); return b ? 'con-boton' : 'sin-boton'; })())" 2>/dev/null | tr -d '\r\n" ')
-if [ "$LINK_OK" = "con-boton" ]; then ok "el botón Descargar está"; else fail "botón descargar"; fi
+echo "── 2. 🔄 BO — LA PANTALLITA salta sola (GitHub stubeado con v0.11.41)"
+if esperar_selector "[data-testid=modal-actualizacion]" 20; then ok "la pantallita aparece SOLA al centro"; else fail "pantallita de actualización"; agent-browser screenshot /tmp/bo-s2-modal.png; fi
+if esperar_texto "Hay una nueva versión" 6; then ok "dice «¡Hay una nueva versión!»"; else fail "título de la pantallita"; fi
+if esperar_texto "RiderTrack v0.11.41" 6; then ok "muestra la versión nueva (v0.11.41)"; else fail "versión en la pantallita"; fi
+BOTON_YA=$(agent-browser eval "((() => { const b=document.querySelector('[data-testid=boton-actualizar-ahora]'); return b && b.textContent.includes('Actualizar ahora') ? 'con-boton' : 'sin-boton'; })())" 2>/dev/null | tr -d '\r\n" ')
+if [ "$BOTON_YA" = "con-boton" ]; then ok "el botón «Actualizar ahora» está"; else fail "botón actualizar ahora"; fi
+# «Más tarde» → la pantallita se cierra y queda el banner de recordatorio
+agent-browser eval "((() => { const b=document.querySelector('[data-testid=boton-mas-tarde]'); if(b){b.click();return 'mas-tarde'} return 'no' })())" >/dev/null
+sleep 1.5
+if esperar_selector "[data-testid=banner-actualizacion]" 12; then ok "«Más tarde» cierra la pantallita y queda el banner verde"; else fail "banner tras cerrar la pantallita"; agent-browser screenshot /tmp/bo-s2-banner.png; fi
+if esperar_texto "Descargar v0.11.41" 8; then ok "el banner dice v0.11.41 con botón Descargar"; else fail "texto del banner"; fi
 # posponer (la ✖) → el teléfono lo recuerda
 agent-browser eval "((() => { const b=[...document.querySelectorAll('button')].find(x => (x.getAttribute('aria-label')||'').indexOf('Posponer') >= 0); if(b){b.click(); return 'pospuesto'} return 'sin-x' })())" >/dev/null
 sleep 1.5
-POS_OK=$(agent-browser eval "((() => { return localStorage.getItem('rt_actualizacion_ignorada') === 'v0.11.40' ? 'recordado' : 'NO'; })())" 2>/dev/null | tr -d '\r\n" ')
-if [ "$POS_OK" = "recordado" ]; then ok "pospuesta v0.11.40 → no vuelve a molestar"; else fail "posponer no quedó recordado"; fi
+POS_OK=$(agent-browser eval "((() => { return localStorage.getItem('rt_actualizacion_ignorada') === 'v0.11.41' ? 'recordado' : 'NO'; })())" 2>/dev/null | tr -d '\r\n" ')
+if [ "$POS_OK" = "recordado" ]; then ok "pospuesta v0.11.41 → no vuelve a molestar"; else fail "posponer no quedó recordado"; fi
+if esperar_selector "[data-testid=modal-actualizacion]" 4; then fail "la pantallita no debía volver"; else ok "la pantallita se fue al posponer"; fi
 if esperar_selector "[data-testid=banner-actualizacion]" 4; then fail "el banner no debía volver a aparecer"; else ok "el banner se fue al posponer"; fi
 
 echo "── 3. Normalizar la caja de la cuenta de prueba"
