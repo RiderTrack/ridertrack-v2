@@ -30,6 +30,7 @@ import {
   Smartphone,
   CarTaxiFront,
   Wallet,
+  LifeBuoy,
 } from 'lucide-react';
 import { NavigationTab } from '../types';
 import { AvatarSvg } from '../data/avatars';
@@ -168,6 +169,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         // del trabajo (Caja del día · Mapa · Estadísticas · Configuración)
         // para no duplicar el menú. Datos propios (dt_*) separados.
         { id: 'drivertrack', label: 'Viajes inDrive', icon: CarTaxiFront },
+        // 🧭 FASE SV: MODO SUPERVIVENCIA — tu guía de ruta: baños,
+        // comida barata, mecánicos, llanterías… con «Baño urgente».
+        // Todo local (localStorage), nada sale del teléfono.
+        { id: 'supervivencia', label: 'Supervivencia', icon: LifeBuoy },
       ],
     },
     // F3.40: 🛣️🔧💰 LA JORNADA — antes eran 3 bloques grandes que
