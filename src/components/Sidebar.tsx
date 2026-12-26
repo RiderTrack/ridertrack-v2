@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   LayoutDashboard,
   Route,
@@ -30,6 +30,7 @@ import {
   Smartphone,
   CarTaxiFront,
   Wallet,
+  LifeBuoy,
 } from 'lucide-react';
 import { NavigationTab } from '../types';
 import { AvatarSvg } from '../data/avatars';
@@ -55,6 +56,11 @@ import { ResumenMenuBoton, ResumenDiarioCard } from './ResumenDiarioCard';
 // F3.42: 🎙️ el podcast de la jornada (paso 6, el final del plan)
 import { PodcastMenuBoton, PodcastCard } from './PodcastCard';
 import { Modal } from './ui';
+
+// 🧭 FASE SV: MODO SUPERVIVENCIA — tu guía de ruta. Se abre como
+// modal (mismo patrón que Mantenimiento/Caja/Yape) al tocar la
+// pestaña del menú. Lazy como las vistas pesadas de App.
+const SupervivenciaView = lazy(() => import('./SupervivenciaView').then(m => ({ default: m.SupervivenciaView })));
 
 interface SidebarProps {
   activeTab: NavigationTab;
@@ -126,6 +132,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [resGestionAbierto, setResGestionAbierto] = useState(false);
   // F3.42: 🎙️ modal del podcast de la jornada
   const [podGestionAbierto, setPodGestionAbierto] = useState(false);
+  // 🧭 FASE SV: modal de SUPERVIVENCIA — se abre al tocar la
+  // pestaña (respaldo: la vista completa vive en este modal)
+  const [svGestionAbierto, setSvGestionAbierto] = useState(false);
+
+  // 🧭 FASE SV: cuando tocás la pestaña Supervivencia → abre el
+  // modal con la guía de ruta (mismo patrón que los demás gestores)
+  useEffect(() => {
+    if (activeTab === 'supervivencia') {
+      setSvGestionAbierto(true);
+    }
+  }, [activeTab]);
 
   // F3.40: abre un gestor cerrando el drawer móvil primero (el
   // drawer va en z-[1200], tapa los modales z-50)
@@ -168,6 +185,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         // del trabajo (Caja del día · Mapa · Estadísticas · Configuración)
         // para no duplicar el menú. Datos propios (dt_*) separados.
         { id: 'drivertrack', label: 'Viajes inDrive', icon: CarTaxiFront },
+        // 🧭 FASE SV: MODO SUPERVIVENCIA — tu guía de ruta: baños,
+        // comida barata, mecánicos, llanterías… con «Baño urgente».
+        // Todo local (localStorage), nada sale del teléfono.
+        // Se abre como MODAL (mismo patrón que Caja/Mantenimiento).
+        { id: 'supervivencia', label: 'Supervivencia', icon: LifeBuoy },
       ],
     },
     // F3.40: 🛣️🔧💰 LA JORNADA — antes eran 3 bloques grandes que
@@ -520,6 +542,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
         maxWidth="md"
       >
         <PodcastCard uid={uid} riderName={riderName} />
+      </Modal>
+
+      {/* 🧭 FASE SV: MODO SUPERVIVENCIA — modal que abre al tocar la
+          pestaña del menú. La vista completa (mapa Leaflet + lista
+          offline + baño urgente + categorías) vive acá, con el
+          mismo patrón que los demás gestores de la jornada. */}
+      <Modal
+        isOpen={svGestionAbierto}
+        onClose={() => {
+          setSvGestionAbierto(false);
+          // Al cerrar, volvés al Dashboard (la pestaña queda limpia)
+          if (activeTab === 'supervivencia') onSelectTab('dashboard');
+        }}
+        title="🧭 Modo Supervivencia"
+        subtitle="Tu guía de ruta: baños, comida barata, mecánicos, llanterías…"
+        maxWidth="xl"
+      >
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-8">
+              <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <SupervivenciaView uid={uid} onShowToast={onShowToast} />
+        </Suspense>
       </Modal>
     </>
   );

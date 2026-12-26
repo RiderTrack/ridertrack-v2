@@ -5,6 +5,7 @@ export type NavigationTab =
   | 'yape'
   | 'pedidos'
   | 'drivertrack'
+  | 'supervivencia'
   | 'clientes'
   | 'repartidores'
   | 'mapa'
