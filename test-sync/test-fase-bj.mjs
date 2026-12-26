@@ -1,11 +1,11 @@
 // ═══════════════════════════════════════════════════════════
 // 💜 TEST FASE BJ — v0.11.36 (EL COMPROBANTE DE YAPE VA AL
-// YAPE DE LA EMPRESA) — re-ancorado a 🔓 FASE BL (v0.11.40)
+// YAPE DE LA EMPRESA) — re-ancorado a 🔓 FASE BL (v0.12.0)
 // Reporte de Rudy (28-nov): «está calculando bien lo que es
 // indriver, me yapea a mi cuenta personal; pero cuando pongo lo
 // que es la empresa — mi primer pedido salió 60 soles — va a mi
 // cuenta personal y no al de la empresa que está en 0.00. Hay
-// dos secciones: mi yape (donde anoto inDriver y lo mío) y el
+// dos secciones: mi yape (donde anoto inDrive y lo mío) y el
 // yape de la empresa (los pedidos de los clientes), pero los
 // pedidos me los está sumando a mi yape personal.»
 // Corre con: node test-sync/test-fase-bj.mjs
@@ -20,7 +20,7 @@
 //       diferencia el QR de la EMPRESA (yape-plin) del tuyo
 //       (yape-rudy); useClientes dispara rt-yape-trabajo con el
 //       chape; App.tsx lo escucha y toastea 🏢 empresa
-//   G3. versiones 0.11.40
+//   G3. versiones 0.12.0
 // ═══════════════════════════════════════════════════════════
 import { createRequire } from 'module';
 import path from 'path';
@@ -59,6 +59,7 @@ await esbuild.build({
   platform: 'node',
   format: 'cjs',
   outfile: OUT_CORE,
+  plugins: [stubPlugin],
   logLevel: 'silent',
 });
 console.log('✓ yape.ts y yapeCore.ts reales compilados con stubs');
@@ -243,9 +244,9 @@ console.log('\n▶ G3 — versiones');
   const leer = (p) => readFileSync(path.join(REPO, p), 'utf8');
   const pkg = leer('package.json');
   const aj = leer('src/drivertrack/components/AjustesView.tsx');
-  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
-  ok('AjustesView → v0.11.40 + FASE BL en el changelog',
-    aj.includes('v0.11.40') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
+  ok('package.json → 0.12.0', pkg.includes('"version": "0.12.0"'));
+  ok('AjustesView → v0.12.0 + FASE BL en el changelog',
+    aj.includes('v0.12.0') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
 }
 
 console.log(`\n${'═'.repeat(52)}`);
