@@ -14,6 +14,7 @@ RiderTrack V2 es la nueva interfaz React del sistema RiderTrack: un panel comple
 | 📦 Pedidos | Alta, control de entrega, pagos y evidencia fotográfica |
 | 🧭 Rutas | Optimización, cronómetro, odómetro GPS y modo moto |
 | 🗺️ Mapas | Google Maps y Leaflet en vivo con seguimiento |
+| 🧭 Supervivencia | Tu guía de ruta: baños, comida barata, mecánicos, llanterías… con «Baño urgente», Cómo llegar y respaldo JSON — todo local |
 | 💬 WhatsApp | RiderChat (API oficial Meta) y WhatsApp personal (Baileys) |
 | 🎵 Medios | Spotify, radio HLS, podcasts y YouTube con mini-reproductor |
 | 💰 Caja | Resumen diario, historial y exportación a Excel |
@@ -91,4 +92,4 @@ También se puede lanzar manualmente: **Actions → Build RiderTrack V2 APK → 
 
 ## 🗺️ Historial de fases
 
-El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS y mantenimiento.
+El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS, mantenimiento y **FASE SV — Modo Supervivencia** (la guía de ruta personal del rider: baños, comida barata, mecánicos y categorías propias, con «Baño urgente» y lista offline).
