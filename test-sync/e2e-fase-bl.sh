@@ -20,7 +20,7 @@
 # Corre con: bash test-sync/e2e-fase-bl.sh
 # ═══════════════════════════════════════════════════════════════
 set -u
-REPO=/home/z/my-project/repos/ridertrack-fresh
+REPO=/home/z/my-project/ridertrack-v2
 PORT=5216
 BASE="http://localhost:$PORT"
 EMAIL="test-fasec2@trackverse.cloud"

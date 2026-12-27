@@ -243,7 +243,6 @@ console.log('\n▶ S8 — privacidad: uids separados, clave rt_supervivencia_{ui
 console.log('\n▶ S9 — integración en la app (checks estáticos)');
 {
   const leer = (f) => readFileSync(path.join(REPO, f), 'utf8');
-  const app = leer('src/App.tsx');
   const sidebar = leer('src/components/Sidebar.tsx');
   const types = leer('src/types.ts');
   const vista = leer('src/components/SupervivenciaView.tsx');
@@ -253,9 +252,10 @@ console.log('\n▶ S9 — integración en la app (checks estáticos)');
   const readme = leer('README.md');
 
   ok('types.ts: NavigationTab incluye supervivencia', types.includes("'supervivencia'"));
-  ok('App.tsx: import lazy del trozo', /SupervivenciaView = lazy\(/.test(app));
-  ok('App.tsx: renderiza la vista con uid + toast', /activeTab === 'supervivencia'/.test(app) && /SupervivenciaView uid=\{user\?\.uid\}/.test(app));
-  ok('App.tsx: nombre de la pestaña', /supervivencia: 'Supervivencia'/.test(app));
+  ok('Sidebar: import lazy del trozo (patrón modal)', /SupervivenciaView = lazy\(/.test(sidebar));
+  ok('Sidebar: tocar la pestaña abre el modal (mismo patrón que Caja/Mantenimiento)',
+    /if \(activeTab === 'supervivencia'\)/.test(sidebar) && /setSvGestionAbierto\(true\)/.test(sidebar));
+  ok('Sidebar: el modal renderiza la vista con uid + toast', /<SupervivenciaView uid=\{uid\} onShowToast=\{onShowToast\} \/>/.test(sidebar));
   ok('Sidebar: ítem Supervivencia con LifeBuoy', /label: 'Supervivencia', icon: LifeBuoy/.test(sidebar));
 
   ok('Vista: botón 🚻 Baño urgente', /Baño urgente/.test(vista) && /buscarBanoUrgente/.test(vista));
@@ -282,9 +282,9 @@ console.log('\n▶ S9 — integración en la app (checks estáticos)');
   ok('🔒 PRIVACIDAD: persiste solo en localStorage', /localStorage\.setItem/.test(readFileSync(OUT_CORE, 'utf8')));
 
   // versiones 0.12.0
-  ok('package.json → 0.12.0', pkg.includes('"version": "0.12.0"'));
-  ok('VERSION_APP → 0.12.0', act.includes("VERSION_APP = '0.12.0'"));
-  ok('AjustesView → v0.12.0 + FASE SV en el changelog', aj.includes('v0.12.0') && aj.includes('FASE SV'));
+  ok('package.json → 0.13.0', pkg.includes('"version": "0.13.0"'));
+  ok('VERSION_APP → 0.13.0', act.includes("VERSION_APP = '0.13.0'"));
+  ok('AjustesView → v0.13.0 + FASE SV en el changelog', aj.includes('v0.13.0') && aj.includes('FASE SV'));
   ok('README: módulo Supervivencia en la tabla', /Supervivencia/.test(readme));
 }
 

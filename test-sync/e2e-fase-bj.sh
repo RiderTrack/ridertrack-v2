@@ -18,7 +18,7 @@
 # Corre con: bash /home/z/my-project/repos/ridertrack-sync/scripts-e2e-bj.sh
 # ═══════════════════════════════════════════════════════════════
 set -u
-REPO=/home/z/my-project/repos/ridertrack-sync
+REPO=/home/z/my-project/ridertrack-v2
 PORT=5213
 BASE="http://localhost:$PORT"
 EMAIL="test-fasec2@trackverse.cloud"

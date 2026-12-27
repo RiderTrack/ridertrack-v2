@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// 🔄 TEST FASE BN+BO — v0.11.40
+// 🔄 TEST FASE BN+BO+BP — v0.13.0
 // ACTUALIZADOR DENTRO DE LA APP (como el de MusicTrack) +
 // PANTALLITA QUE SALTA SOLA (FASE BO): consulta releases/latest
 // del repo, compara semver con la versión instalada y, si hay
@@ -57,7 +57,7 @@ const releaseGitHub = (tag, conApk = true) => ({
     : [],
 });
 
-console.log('🔄 TEST FASE BN+BO — v0.11.40\n');
+console.log('🔄 TEST FASE BN+BO+BP — v0.13.0\n');
 
 // ══ N0. puro — semver y tags ══
 console.log('▶ N0 — versiones: comparar y limpiar tags');
@@ -77,13 +77,13 @@ console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
 {
   const fetchReal = globalThis.fetch;
   // release nuevo con APK → info completa
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.41') });
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.13.1') });
   let info = await buscarUltimaVersion();
-  ok('release con APK → versión 0.11.41 + link directo del .apk',
-    info && info.version === '0.11.41' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
+  ok('release con APK → versión 0.13.1 + link directo del .apk',
+    info && info.version === '0.13.1' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
 
   // ¿es más nueva que la instalada? sí → pantallita + banner
-  ok('esMasNueva: 0.11.41 > instalada → true', esMasNueva(info) === true);
+  ok('esMasNueva: 0.13.1 > instalada → true', esMasNueva(info) === true);
 
   // la MISMA versión → no molestar
   globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub(`v${VERSION_APP}`) });
@@ -96,7 +96,7 @@ console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
   ok('esMasNueva: 0.11.30 (más vieja) → false', esMasNueva(info) === false);
 
   // release SIN apk → null (no hay nada que descargar)
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.11.41', false) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.13.1', false) });
   ok('release sin APK → null', (await buscarUltimaVersion()) === null);
 
   // API caída (500) → null silencioso
@@ -127,7 +127,7 @@ console.log('\n▶ N3 — abrir el link del APK');
   let abierta = '';
   globalThis.window = { open: (url, target, feats) => { abierta = url; return true; } };
   ok('abrirDescargaApk abre el link en otra pestaña',
-    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.11.41/RiderTrackV2.apk') === true &&
+    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.13.1/RiderTrackV2.apk') === true &&
     abierta.includes('RiderTrackV2.apk'));
 
   // window.open que explota → false, sin trueno
@@ -178,8 +178,8 @@ console.log('\n▶ N4 — contrato de fuente (servicio / banner / App / Ajustes 
   ok('workflow: el artifact sigue subiéndose (regresión)', /actions\/upload-artifact@v4/.test(wfS));
 
   // versiones
-  ok('package.json → 0.11.40', pkg.includes('"version": "0.11.40"'));
-  ok('AjustesView → v0.11.40 + FASE BN en el changelog', ajS.includes('v0.11.40') && ajS.includes('FASE BN'));
+  ok('package.json → 0.13.0', pkg.includes('"version": "0.13.0"'));
+  ok('AjustesView → v0.13.0 + FASE BN en el changelog', ajS.includes('v0.13.0') && ajS.includes('FASE BN'));
 }
 
 // ══ N5. FASE BO — LA PANTALLITA: salta sola, actualizar ya ══
@@ -197,9 +197,10 @@ console.log('\n▶ N5 — FASE BO: la pantallita de actualización');
   ok('modal: se abre SOLO al detectar versión nueva (setPantallitaAbierta(true) tras el chequeo)',
     /setPantallitaAbierta\(true\)/.test(bnS) && /esMasNueva\(i\) && versionIgnorada\(\) !== i\.tag/.test(bnS));
 
-  // el botón grande «Actualizar ahora» descarga el APK
-  ok('modal: botón «Actualizar ahora» → abrirDescargaApk',
-    /data-testid="boton-actualizar-ahora"/.test(bnS) && /abrirDescargaApk\(info\.urlApk\)/.test(bnS) && /Actualizar ahora/.test(bnS));
+  // ⬇️ FASE BP: el botón grande «Actualizar ahora» descarga CON PROGRESO
+  // (el navegador queda como respaldo en error/listo)
+  ok('modal: botón «Actualizar ahora» → descarga con progreso (FASE BP)',
+    /data-testid="boton-actualizar-ahora"/.test(bnS) && /descargarApkConProgreso/.test(bnS) && /Actualizar ahora/.test(bnS));
 
   // «Más tarde» cierra sin posponer: la próxima apertura vuelve a saltar
   ok('modal: «Más tarde» cierra SIN posponer (la ✖ del banner es la única que pospone)',
@@ -211,10 +212,28 @@ console.log('\n▶ N5 — FASE BO: la pantallita de actualización');
     /data-testid="banner-actualizacion"/.test(bnS) && /data-testid="boton-descargar-actualizacion"/.test(bnS));
 
   // tocar afuera NO te encierra: se cierra y seguís trabajando
-  ok('modal: tocar afuera lo cierra (no bloquea la app)', /onClick=\{\(\) => setPantallitaAbierta\(false\)\}/.test(bnS) && /stopPropagation/.test(bnS));
+  // (FASE BP: solo mientras DESCARGA se protege, para no perder el progreso)
+  ok('modal: tocar afuera lo cierra — y mientras descarga protege el progreso',
+    /estado !== 'descargando'/.test(bnS) && /stopPropagation/.test(bnS));
 
   // Ajustes cuenta la novedad
   ok('Ajustes: la sección menciona la pantallita', /pantallita/.test(ajS));
+
+  // ⬇️ FASE BP: LA DESCARGA SE VE (barra + MB + estados)
+  ok('FASE BP: barra de progreso con porcentaje y MB',
+    /data-testid="barra-progreso-actualizacion"/.test(bnS) && /data-testid="porcentaje-actualizacion"/.test(bnS) && /data-testid="texto-progreso-actualizacion"/.test(bnS));
+  ok('FASE BP: se puede cancelar la descarga (abort)',
+    /data-testid="boton-cancelar-descarga"/.test(bnS) && /abort\(\)/.test(bnS));
+  ok('FASE BP: estado listo → pasos para instalar ENCIMA (Documentos)',
+    /data-testid="estado-listo"/.test(bnS) && /Documentos/.test(bnS) && /ENCIMA/.test(bnS));
+  ok('FASE BP: error → Reintentar + respaldo por el navegador',
+    /data-testid="estado-error"/.test(bnS) && /data-testid="boton-reintentar-descarga"/.test(bnS) && /abrirDescargaApk\(info\.urlApk\)/.test(bnS));
+  ok('FASE BP: el botón del banner abre la pantallita (misma experiencia)',
+    /data-testid="boton-descargar-actualizacion"/.test(bnS) && /onClick=\{\(\) => setPantallitaAbierta\(true\)\}/.test(bnS));
+  ok('FASE BP: Ajustes abre la misma pantallita (evento rt-abrir-actualizacion)',
+    /rt-abrir-actualizacion/.test(bnS) && /rt-abrir-actualizacion/.test(ajS));
+  ok('FASE BP: el APK se guarda con descargarArchivo (Documentos nativo)',
+    /descargarArchivo/.test(bnS));
 }
 
 console.log(`\n═══ FASE BN+BO: ${pass} ✓ · ${fail} ✗ ═══`);

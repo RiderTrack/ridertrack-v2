@@ -92,4 +92,4 @@ También se puede lanzar manualmente: **Actions → Build RiderTrack V2 APK → 
 
 ## 🗺️ Historial de fases
 
-El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS, mantenimiento y **FASE SV — Modo Supervivencia** (la guía de ruta personal del rider: baños, comida barata, mecánicos y categorías propias, con «Baño urgente» y lista offline).
+El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS, mantenimiento, **FASE SV — Modo Supervivencia** (la guía de ruta personal del rider: baños, comida barata, mecánicos y categorías propias, con «Baño urgente» y lista offline) y **FASE BP — La descarga se ve** (la pantallita de actualización descarga el APK dentro de la app, con barra de progreso en vivo y guardado en Documentos).

@@ -50,7 +50,7 @@ check('10. al abrir: cliente abre con lo guardado (o false si nunca elegiste)',
   /setPagoFotoAlCliente\(dBD\.cliente\)/.test(zonaAbrir));
 
 // ── 5) cambiar de tipo aplica los destinos de ESE tipo ──
-const nCambiar = (src.match(/alCambiarTipoFoto\'(?:comprobante|entregado|otro)\'/g) || []).length;
+const nCambiar = (src.match(/alCambiarTipoFoto\('(?:comprobante|entregado|otro)'\)/g) || []).length;
 check('11. los 3 botones de tipo usan alCambiarTipoFoto (sin resets hardcodeados)',
   nCambiar === 3, 'encontrados=' + nCambiar);
 check('12. alCambiarTipoFoto aplica las DOS palancas cuando hay memoria',
@@ -71,8 +71,8 @@ const ajustes = leer('../src/drivertrack/components/AjustesView.tsx');
 const pkg = leer('../package.json');
 // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el texto de BD
 // vive en el historial del repo; el guardian apunta a la versión actual
-check('17. AjustesView dice la versión actual (0.12.0, FASE BK)', /DriverTrack v0\.12\.0/.test(ajustes));
-check('18. package.json 0.12.0', /"version": "0\.12\.0"/.test(pkg));
+check('17. AjustesView dice la versión actual (0.13.0, FASE BK)', /DriverTrack v0\.13\.0/.test(ajustes));
+check('18. package.json 0.13.0', /"version": "0\.13\.0"/.test(pkg));
 
 console.log(`\n${ok} ✓ · ${fail} ✗`);
 process.exit(fail ? 1 : 0);

@@ -46,7 +46,6 @@ import {
   VERSION_APP,
   buscarUltimaVersion,
   esMasNueva,
-  abrirDescargaApk,
   type InfoActualizacion,
 } from '../../services/actualizacion';
 import { armarMensajeCobro, armarMensajeFoto, qrDelMetodo, MENSAJE_FOTO_DEF, normalizarCelular } from '../utils';
@@ -1591,7 +1590,7 @@ export default function AjustesView({
       <section className="rounded-2xl border border-slate-700 bg-slate-800/40 p-4">
         <p className="text-xs font-bold text-slate-300">🔄 Actualización de la app</p>
         <p className="mt-1 text-[11px] text-slate-400">
-          Tenés la <b className="text-slate-200">v{VERSION_APP}</b>. Si sale una nueva, al abrir la app te salta la pantallita «Actualizar ahora» (y queda el banner verde arriba); también la buscás a mano desde acá.
+          Tenés la <b className="text-slate-200">v{VERSION_APP}</b>. Si sale una nueva, al abrir la app te salta la pantallita «Actualizar ahora» con la descarga visible (barra de progreso en vivo) — y queda el banner verde arriba; también la buscás a mano desde acá.
         </p>
         <button
           onClick={() => void buscarUpdate()}
@@ -1608,7 +1607,7 @@ export default function AjustesView({
         )}
         {updateLista && (
           <button
-            onClick={() => abrirDescargaApk(updateLista.urlApk)}
+            onClick={() => window.dispatchEvent(new CustomEvent('rt-abrir-actualizacion', { detail: updateLista }))}
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white"
           >
             ⬇️ Descargar v{updateLista.version}
@@ -1625,7 +1624,7 @@ export default function AjustesView({
       </p>
 
       <p className="pb-2 text-center text-[10px] text-slate-500" data-testid="version-app">
-DriverTrack v0.11.40 (🔄 FASE BO — LA PANTALLITA DE ACTUALIZACIÓN SALTA SOLA: al abrir la app, si hay una versión nueva, te salta una ventana al centro — «¡Hay una nueva versión! · Actualizar ahora» — imposible de perder; tocás una vez y se descarga e instala ENCIMA (tu sesión, tu caja y tus datos quedan igual); con «Más tarde» se cierra y queda el banner verde arriba como recordatorio. 🔒 FASE BM — LA CAJA CORREGIDA CIERRA CON SU RUTA: reabrías la caja del día anterior para corregirla y, con la ruta nueva de HOY ya asignada, el re-cierre te contaba los pedidos de HOY — o de los dos días juntos — y el monto no cuadraba nunca (reporte de Rudy, 14-dic). Ahora los pedidos del re-cierre salen CONGELADOS del cierre original: la ruta que ya habías terminado ESE día, con su fondo y su paga — solo los gastos se recalculan, que es lo que estás corrigiendo. Además, la ruta que terminás pasada la medianoche se fecha como el día ANTERIOR (antes quedaba como de hoy y descuadraba las dos cajas) y, si no encuentro la ruta finalizada del día que vas a cerrar, te aviso ANTES de que cierres. 🔄 FASE BN — ACTUALIZACIÓN DENTRO DE LA APP como la de MusicTrack: al abrir la app te aviso si hay una versión nueva y la descargás con un botón — se instala ENCIMA y tu sesión, tu caja y tus datos quedan igual; también podés buscarla a mano en Ajustes → «Buscar actualización ahora» · todo lo anterior INTACTO: lo de la FASE BL (el día que reabriste nunca se pierde), el inDrive sigue anotando solo («Te yapearon · Pagado por inDriver» → tu Yape personal) y la ruta del Yape Rudy sigue entrando al Yape de la empresa · Lima, PE
+DriverTrack v0.13.0 (⬇️ FASE BP — LA DESCARGA SE VE: al tocar «Actualizar ahora», la pantallita te muestra la descarga EN VIVO — barra de progreso, porcentaje y cuántos MB van — y el APK queda guardado en la carpeta Documentos de tu teléfono, con los pasos para instalarlo ENCIMA (tu sesión, tu caja y tus datos quedan igual); si algo falla: botón «Reintentar» o descargar por el navegador como siempre. 🧭 FASE SV — MODO SUPERVIVENCIA: tu guía de ruta para la calle — baños, comida barata, mecánicos, llanterías, descanso, recarga y agua, con categorías propias — botón «Baño urgente» (te lleva al más cercano), Cómo llegar (Google/Waze), notas tuyas y respaldo; todo queda SOLO en tu teléfono, nada sale de tu equipo. 🔄 FASE BO — LA PANTALLITA DE ACTUALIZACIÓN SALTA SOLA: al abrir la app, si hay una versión nueva, te salta una ventana al centro — «¡Hay una nueva versión! · Actualizar ahora» — imposible de perder; con «Más tarde» se cierra y queda el banner verde arriba como recordatorio. 🔒 FASE BM — LA CAJA CORREGIDA CIERRA CON SU RUTA: el re-cierre usa los pedidos CONGELADOS del cierre original — la ruta que ya habías terminado ESE día, con su fondo y su paga (reporte de Rudy, 14-dic) — y la ruta que terminás pasada la medianoche se fecha como el día ANTERIOR. 🔄 FASE BN — ACTUALIZACIÓN DENTRO DE LA APP como la de MusicTrack: banner + búsqueda manual en Ajustes → «Buscar actualización ahora». 🔓 FASE BL — el día que reabriste nunca se pierde · el inDrive sigue anotando solo («Te yapearon · Pagado por inDriver» → tu Yape personal) y la ruta del Yape Rudy sigue entrando al Yape de la empresa (FASE BK) · Lima, PE
       </p>
     </div>
   );
