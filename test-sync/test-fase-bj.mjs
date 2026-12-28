@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════
 // 💜 TEST FASE BJ — v0.11.36 (EL COMPROBANTE DE YAPE VA AL
-// YAPE DE LA EMPRESA) — re-ancorado a ⬇️ FASE BP (v0.13.0)
+// YAPE DE LA EMPRESA) — re-ancorado a ⬇️ FASE BP (v0.13.1)
 // Reporte de Rudy (28-nov): «está calculando bien lo que es
 // indriver, me yapea a mi cuenta personal; pero cuando pongo lo
 // que es la empresa — mi primer pedido salió 60 soles — va a mi
@@ -244,9 +244,9 @@ console.log('\n▶ G3 — versiones');
   const leer = (p) => readFileSync(path.join(REPO, p), 'utf8');
   const pkg = leer('package.json');
   const aj = leer('src/drivertrack/components/AjustesView.tsx');
-  ok('package.json → 0.13.0', pkg.includes('"version": "0.13.0"'));
-  ok('AjustesView → v0.13.0 + FASE BL en el changelog',
-    aj.includes('v0.13.0') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
+  ok('package.json → 0.13.1', pkg.includes('"version": "0.13.1"'));
+  ok('AjustesView → v0.13.1 + FASE BL en el changelog',
+    aj.includes('v0.13.1') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
 }
 
 console.log(`\n${'═'.repeat(52)}`);

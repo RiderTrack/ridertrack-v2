@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// 🧭 TEST FASE SV — v0.12.0
+// 🧭 TEST FASE SV — v0.12.0 + 🩹 parche v0.13.1 (el pin movido se guarda)
 // MODO SUPERVIVENCIA: la guía de ruta personal del rider
 // (baños, comida barata, mecánicos, categorías propias…).
 // Este test cuida el NÚCLEO (supervivenciaCore.ts) y su
@@ -276,15 +276,28 @@ console.log('\n▶ S9 — integración en la app (checks estáticos)');
   ok('Vista: gestión de categorías en modal', /ModalCategorias/.test(vista));
   ok('Vista: lista con distancia (offline Haversine)', /formatearDistancia/.test(vista) && /distanciaMetros/.test(vista));
 
+  // 🩹 PARCHE SV (28-dic, reporte del rider): la dirección REAL que
+  // escribís al buscar ya no la pisa el GPS — el pin movido se guarda.
+  ok('Vista: el pin movido al buscar SE GUARDA (coords del modal, no las de apertura)',
+    /lat: coords\.lat,\s*lng: coords\.lng/.test(vista) &&
+    !/lat: modalLugar\.lat, lng: modalLugar\.lng/.test(vista));
+  ok('Vista: la dirección sigue al pin (geocodifica las coords actuales)',
+    /geocodificarInversa\(coords\.lat, coords\.lng\)/.test(vista) &&
+    /\[coords\.lat, coords\.lng, dirConocida\]/.test(vista));
+  ok('Vista: la dirección ELEGIDA al buscar gana (el GPS no la pisa)',
+    /setDirConocida\(d\.direccion\)/.test(vista));
+  ok('Vista: crear y editar guardan el pin final (agregarLugar/editarLugar con lat/lng)',
+    /agregarLugar\(datos\)/.test(vista) && /editarLugar\(modalLugar\.lugar\.id, datos\)/.test(vista));
+
   // 🔒 PRIVACIDAD (regla de oro de la FASE SV)
   ok('🔒 PRIVACIDAD: la vista NO toca Firestore', !/firestore|getFirestore/.test(vista));
   ok('🔒 PRIVACIDAD: el core NO toca Firestore', !/firestore/.test(readFileSync(OUT_CORE, 'utf8')));
   ok('🔒 PRIVACIDAD: persiste solo en localStorage', /localStorage\.setItem/.test(readFileSync(OUT_CORE, 'utf8')));
 
   // versiones 0.12.0
-  ok('package.json → 0.13.0', pkg.includes('"version": "0.13.0"'));
-  ok('VERSION_APP → 0.13.0', act.includes("VERSION_APP = '0.13.0'"));
-  ok('AjustesView → v0.13.0 + FASE SV en el changelog', aj.includes('v0.13.0') && aj.includes('FASE SV'));
+  ok('package.json → 0.13.1', pkg.includes('"version": "0.13.1"'));
+  ok('VERSION_APP → 0.13.1', act.includes("VERSION_APP = '0.13.1'"));
+  ok('AjustesView → v0.13.1 + FASE SV en el changelog', aj.includes('v0.13.1') && aj.includes('FASE SV'));
   ok('README: módulo Supervivencia en la tabla', /Supervivencia/.test(readme));
 }
 

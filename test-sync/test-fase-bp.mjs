@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// ⬇️ TEST FASE BP — v0.13.0
+// ⬇️ TEST FASE BP — v0.13.1
 // LA DESCARGA SE VE: al tocar «Actualizar ahora», la pantallita
 // descarga el APK DENTRO de la app con barra de progreso REAL
 // (fetch por stream + content-length de GitHub), y al terminar
@@ -54,7 +54,7 @@ const respuestaStream = (chunks, total) => ({
   }),
 });
 
-console.log('⬇️ TEST FASE BP — LA DESCARGA SE VE (v0.13.0)\n');
+console.log('⬇️ TEST FASE BP — LA DESCARGA SE VE (v0.13.1)\n');
 
 // ══ BP0. descargarApkConProgreso — el progreso es REAL ══
 console.log('▶ BP0 — descarga por stream: porcentaje y MB en vivo');
@@ -151,10 +151,10 @@ console.log('\n▶ BP1 — contrato de fuente (pantallita / servicio / Ajustes)'
   ok('pantallita: escucha el evento de Ajustes (una sola experiencia)',
     /rt-abrir-actualizacion/.test(bnS) && /rt-abrir-actualizacion/.test(ajS));
 
-  // versiones 0.13.0
-  ok('package.json → 0.13.0', pkg.includes('"version": "0.13.0"'));
-  ok(`VERSION_APP → 0.13.0 (compilado dice ${VERSION_APP})`, VERSION_APP === '0.13.0' && actS.includes("VERSION_APP = '0.13.0'"));
-  ok('AjustesView → v0.13.0 + FASE BP en el changelog', ajS.includes('v0.13.0') && ajS.includes('FASE BP'));
+  // versiones 0.13.1
+  ok('package.json → 0.13.1', pkg.includes('"version": "0.13.1"'));
+  ok(`VERSION_APP → 0.13.1 (compilado dice ${VERSION_APP})`, VERSION_APP === '0.13.1' && actS.includes("VERSION_APP = '0.13.1'"));
+  ok('AjustesView → v0.13.1 + FASE BP en el changelog', ajS.includes('v0.13.1') && ajS.includes('FASE BP'));
 }
 
 console.log(`\n═══ FASE BP: ${pass} ✓ · ${fail} ✗ ═══`);

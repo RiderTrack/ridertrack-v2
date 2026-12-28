@@ -105,7 +105,7 @@ const EMOJIS_SUGERIDOS = [
 // ═══════════════════════════════════════════════════════════
 
 interface DatosModalLugar {
-  /** coordenadas donde va el pin (fijas al abrir) */
+  /** posición INICIAL del pin (toque del mapa, GPS o lugar a editar) — adentro se puede mover buscando la dirección */
   lat: number;
   lng: number;
   /** lugar a editar (null = crear uno nuevo) */
@@ -118,6 +118,9 @@ interface ModalLugarProps {
   miPosicion: Coordenadas | null;
   onClose: () => void;
   onGuardar: (l: {
+    /** pin FINAL del modal — el que se movió si buscaste la dirección (🩹 28-dic: antes se guardaba el de apertura) */
+    lat: number;
+    lng: number;
     nombre: string;
     categoriaId: string;
     nota: string;
@@ -146,27 +149,42 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
   const [calificacion, setCalificacion] = useState(datos.lugar?.calificacion || 0);
   const [distrito, setDistrito] = useState(datos.lugar?.distrito || '');
 
-  // ── dirección legible de las coordenadas (inversa, no bloquea) ──
+  // ── pin ACTUAL del modal (se mueve buscando la dirección o con
+  //    «Mi ubicación GPS»). 🩹 ARREGLO 28-dic: antes este pin movido
+  //    se PERDÍA al guardar — el lugar quedaba en la posición de
+  //    apertura (la del GPS) aunque buscaras la dirección real.
+  //    Ahora el pin final es el que se guarda. ──
+  const [coords, setCoords] = useState({ lat: datos.lat, lng: datos.lng });
+
+  // ── dirección legible del pin (inversa, no bloquea). Sigue al
+  //    pin: si lo movés, cambia la dirección. La dirección que
+  //    ELEGISTE al buscar gana — el GPS ya no la pisa. ──
   const [dirResuelta, setDirResuelta] = useState<string>('');
+  const [dirConocida, setDirConocida] = useState<string | null>(null);
   useEffect(() => {
     let vivo = true;
+    if (dirConocida) {
+      setDirResuelta(dirConocida);
+      return () => {
+        vivo = false;
+      };
+    }
     setDirResuelta('Resolviendo dirección…');
-    geocodificarInversa(datos.lat, datos.lng).then((r) => {
+    geocodificarInversa(coords.lat, coords.lng).then((r) => {
       if (!vivo) return;
       if (r?.distrito && !distrito) setDistrito(r.distrito);
-      setDirResuelta(r?.direccion || `${datos.lat.toFixed(5)}, ${datos.lng.toFixed(5)}`);
+      setDirResuelta(r?.direccion || `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`);
     });
     return () => {
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos.lat, datos.lng]);
+  }, [coords.lat, coords.lng, dirConocida]);
 
   // ── buscar por dirección (para mover el pin a otro lado) ──
   const [buscando, setBuscando] = useState(false);
   const [busquedaDir, setBusquedaDir] = useState('');
   const [sugerencias, setSugerencias] = useState<DireccionSugerida[]>([]);
-  const [coords, setCoords] = useState({ lat: datos.lat, lng: datos.lng });
 
   useEffect(() => {
     let vivo = true;
@@ -193,6 +211,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
     const d = await resolverDireccionElegida(s);
     if (d) {
       setCoords({ lat: d.lat, lng: d.lng });
+      setDirConocida(d.direccion); // 🩹 la dirección que elegiste se queda — el GPS no la pisa
       if (d.distrito) setDistrito(d.distrito);
       setBusquedaDir('');
       setSugerencias([]);
@@ -205,6 +224,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
   const usarMiUbicacion = () => {
     if (miPosicion) {
       setCoords({ lat: miPosicion.lat, lng: miPosicion.lng });
+      setDirConocida(null); // vuelve a resolver la dirección del punto GPS
       onShowToast?.('📍 Usando tu ubicación GPS', 'Moví el pin a donde estás', 'success');
       return;
     }
@@ -218,6 +238,9 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
     }
     const precioNum = parseFloat(precio.replace(',', '.'));
     onGuardar({
+      // 🩹 el pin FINAL (buscado o GPS), no la posición de apertura
+      lat: coords.lat,
+      lng: coords.lng,
       nombre: nombre.trim(),
       categoriaId,
       nota: nota.trim(),
@@ -868,6 +891,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   };
 
   const guardarDesdeModal = (datos: {
+    lat: number; // 🩹 28-dic: pin FINAL del modal (antes se guardaba el de apertura = GPS)
+    lng: number;
     nombre: string;
     categoriaId: string;
     nota: string;
@@ -878,10 +903,11 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   }) => {
     if (!modalLugar) return;
     if (modalLugar.lugar) {
+      // incluye lat/lng → editar TAMBIÉN mueve el lugar si buscaste otra dirección
       editarLugar(modalLugar.lugar.id, datos);
       toast('✏️ Lugar actualizado', datos.nombre, 'success');
     } else {
-      agregarLugar({ ...datos, lat: modalLugar.lat, lng: modalLugar.lng });
+      agregarLugar(datos);
       toast('📍 Lugar guardado', `${datos.nombre} — ya está en tu guía`, 'success');
     }
     setModalLugar(null);
