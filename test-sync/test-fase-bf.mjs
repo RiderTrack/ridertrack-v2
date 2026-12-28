@@ -189,9 +189,9 @@ console.log('8) contratos de fuente');
   const aj = leer('../src/drivertrack/components/AjustesView.tsx');
   // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el texto de BF
   // vive en el historial del repo; el guardian apunta a la actual
-  check('AjustesView: versión actual (0.14.0)', aj.includes('v0.14.0'));
+  check('AjustesView: versión actual (0.14.1)', aj.includes('v0.14.1'));
   const pkg = leer('../package.json');
-  check('package.json 0.14.0', pkg.includes('"version": "0.14.0"'));
+  check('package.json 0.14.1', pkg.includes('"version": "0.14.1"'));
 }
 
 // ── resumen ──────────────────────────────────────────────

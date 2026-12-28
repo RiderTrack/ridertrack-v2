@@ -6,12 +6,13 @@
 // versión! — Actualizar ahora». «Más tarde» (o tocar afuera) la
 // cierra y queda el banner verde arriba como recordatorio. La ✖
 // del banner la pospone hasta el PRÓXIMO release.
-// FASE BP: LA DESCARGA SE VE — «Actualizar ahora» ya no tira el
-// link al navegador y listo: la app baja el APK ELLA MISMA con
-// barra de progreso EN VIVO (porcentaje + cuántos MB van), y al
-// terminar lo guarda en la carpeta Documentos del teléfono con
-// los pasos para instalar ENCIMA. Si algo falla → «Reintentar»
-// o descargar por el navegador como siempre (respaldo).
+// FASE BP (v0.14.1): LA DESCARGA SE VE — «Actualizar ahora»
+// baja el APK con el HTTP NATIVO del teléfono (Filesystem:
+// downloadFile + eventos de progreso reales — chau «Failed to
+// fetch», GitHub no da CORS) y lo escribe DIRECTO en la carpeta
+// Documentos, con los pasos para instalar ENCIMA. En la web lo
+// baja el navegador como siempre. Si algo falla → «Reintentar»
+// o descargar por el navegador (respaldo).
 // ═══════════════════════════════════════════════════════════
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
@@ -25,7 +26,6 @@ import {
   type InfoActualizacion,
   type ProgresoDescarga,
 } from '../services/actualizacion';
-import { descargarArchivo } from '../utils/descargaArchivo';
 
 /** Bytes → "4.2 MB" legible para el ojo del rider. */
 const aMb = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB`;
@@ -39,7 +39,7 @@ export const BannerActualizacion: React.FC = () => {
   // 🔄 FASE BP: la descarga se VE — estados de la pantallita
   const [estado, setEstado] = useState<EstadoPantallita>('info');
   const [progreso, setProgreso] = useState<ProgresoDescarga>({ recibidos: 0, total: 0, porcentaje: 0 });
-  const [dondeQuedo, setDondeQuedo] = useState<'documentos' | 'compartido' | 'web' | null>(null);
+  const [dondeQuedo, setDondeQuedo] = useState<'documentos' | 'web' | null>(null);
   const [errorDescarga, setErrorDescarga] = useState('');
   const controlDescarga = useRef<AbortController | null>(null);
 
@@ -80,9 +80,10 @@ export const BannerActualizacion: React.FC = () => {
   if (!info) return null;
 
   // ═══════════════════════════════════════════════════════
-  // ⬇️ FASE BP: descargar el APK DENTRO de la app, con la
-  // barra avanzando en vivo. Al terminar, guardarArchivo en
-  // Documentos (el descargarArchivo de toda la vida).
+  // ⬇️ FASE BP (v0.14.1): descargar el APK DENTRO de la app —
+  // HTTP NATIVO (Filesystem.downloadFile) que escribe DIRECTO
+  // en la carpeta Documentos con la barra avanzando en vivo
+  // (bytes reales por eventos). En la web lo baja el navegador.
   // ═══════════════════════════════════════════════════════
   const iniciarDescarga = async (): Promise<void> => {
     setEstado('descargando');
@@ -91,28 +92,17 @@ export const BannerActualizacion: React.FC = () => {
     const control = new AbortController();
     controlDescarga.current = control;
     try {
-      const blob = await descargarApkConProgreso(
-        info.urlApk,
-        (p) => setProgreso(p),
-        control.signal,
-      );
-      // APK: Documentos del teléfono (visible en el explorador);
-      // web: descarga clásica del navegador. Sin toasts: la
-      // pantallita misma cuenta cómo siguió.
-      const res = await descargarArchivo(blob, `RiderTrackV2-v${info.version}.apk`, undefined);
-      if (res === 'cancelado' || res === null) {
-        setErrorDescarga('No se pudo guardar el APK en tu teléfono');
-        setEstado('error');
-        return;
-      }
-      setDondeQuedo(res);
+      // ⬇️ v0.14.1: descarga NATIVA (chau «Failed to fetch») — el
+      // HTTP del teléfono baja el APK y lo escribe directo en
+      // Documentos; en la web lo baja el navegador. Sin toasts:
+      // la pantallita misma cuenta cómo siguió.
+      const donde = await descargarApkConProgreso(info, (p) => setProgreso(p), control.signal);
+      // canceló el usuario → la pantallita ya volvió a «info»
+      if (control.signal.aborted) return;
+      setDondeQuedo(donde);
       setEstado('listo');
     } catch (e: unknown) {
-      // canceló el usuario → volver tranquilo a la pantallita inicial
-      if (control.signal.aborted) {
-        setEstado('info');
-        return;
-      }
+      if (control.signal.aborted) return; // cancelada → ya volvió
       setErrorDescarga(e instanceof Error ? e.message : 'falló la descarga');
       setEstado('error');
     }
@@ -253,7 +243,10 @@ export const BannerActualizacion: React.FC = () => {
               </p>
 
               <button
-                onClick={() => controlDescarga.current?.abort()}
+                onClick={() => {
+                  controlDescarga.current?.abort();
+                  setEstado('info');
+                }}
                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 py-2.5 text-xs font-bold text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
                 data-testid="boton-cancelar-descarga"
               >
@@ -273,7 +266,6 @@ export const BannerActualizacion: React.FC = () => {
                   <p className="text-sm font-black leading-tight text-emerald-300">✅ ¡APK descargado!</p>
                   <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-300">
                     {dondeQuedo === 'documentos' && 'Quedó en la carpeta Documentos de tu teléfono'}
-                    {dondeQuedo === 'compartido' && 'Quedó guardado en tu teléfono'}
                     {dondeQuedo === 'web' && 'Quedó en las descargas de tu navegador'}
                   </p>
                 </div>

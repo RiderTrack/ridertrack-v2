@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// 🔄 TEST FASE BN+BO+BP — v0.14.0
+// 🔄 TEST FASE BN+BO+BP — v0.14.1
 // ACTUALIZADOR DENTRO DE LA APP (como el de MusicTrack) +
 // PANTALLITA QUE SALTA SOLA (FASE BO): consulta releases/latest
 // del repo, compara semver con la versión instalada y, si hay
@@ -57,7 +57,7 @@ const releaseGitHub = (tag, conApk = true) => ({
     : [],
 });
 
-console.log('🔄 TEST FASE BN+BO+BP — v0.14.0\n');
+console.log('🔄 TEST FASE BN+BO+BP — v0.14.1\n');
 
 // ══ N0. puro — semver y tags ══
 console.log('▶ N0 — versiones: comparar y limpiar tags');
@@ -76,14 +76,14 @@ console.log('▶ N0 — versiones: comparar y limpiar tags');
 console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
 {
   const fetchReal = globalThis.fetch;
-  // release nuevo con APK → info completa (una versión FUTURA — hoy instalamos 0.14.0)
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.14.1') });
+  // release nuevo con APK → info completa (una versión FUTURA — hoy instalamos 0.14.1)
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.14.2') });
   let info = await buscarUltimaVersion();
-  ok('release con APK → versión 0.14.1 + link directo del .apk',
-    info && info.version === '0.14.1' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
+  ok('release con APK → versión 0.14.2 + link directo del .apk',
+    info && info.version === '0.14.2' && /RiderTrackV2\.apk$/.test(info.urlApk) && info.notas === 'notas del release');
 
   // ¿es más nueva que la instalada? sí → pantallita + banner
-  ok('esMasNueva: 0.14.1 > instalada → true', esMasNueva(info) === true);
+  ok('esMasNueva: 0.14.2 > instalada → true', esMasNueva(info) === true);
 
   // la MISMA versión → no molestar
   globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub(`v${VERSION_APP}`) });
@@ -96,7 +96,7 @@ console.log('\n▶ N1 — buscarUltimaVersion: el release con el APK');
   ok('esMasNueva: 0.11.30 (más vieja) → false', esMasNueva(info) === false);
 
   // release SIN apk → null (no hay nada que descargar)
-  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.14.1', false) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => releaseGitHub('v0.14.2', false) });
   ok('release sin APK → null', (await buscarUltimaVersion()) === null);
 
   // API caída (500) → null silencioso
@@ -127,7 +127,7 @@ console.log('\n▶ N3 — abrir el link del APK');
   let abierta = '';
   globalThis.window = { open: (url, target, feats) => { abierta = url; return true; } };
   ok('abrirDescargaApk abre el link en otra pestaña',
-    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.14.0/RiderTrackV2.apk') === true &&
+    abrirDescargaApk('https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.14.1/RiderTrackV2.apk') === true &&
     abierta.includes('RiderTrackV2.apk'));
 
   // window.open que explota → false, sin trueno
@@ -178,8 +178,8 @@ console.log('\n▶ N4 — contrato de fuente (servicio / banner / App / Ajustes 
   ok('workflow: el artifact sigue subiéndose (regresión)', /actions\/upload-artifact@v4/.test(wfS));
 
   // versiones
-  ok('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
-  ok('AjustesView → v0.14.0 + FASE BN en el changelog', ajS.includes('v0.14.0') && ajS.includes('FASE BN'));
+  ok('package.json → 0.14.1', pkg.includes('"version": "0.14.1"'));
+  ok('AjustesView → v0.14.1 + FASE BN en el changelog', ajS.includes('v0.14.1') && ajS.includes('FASE BN'));
 }
 
 // ══ N5. FASE BO — LA PANTALLITA: salta sola, actualizar ya ══
@@ -232,8 +232,8 @@ console.log('\n▶ N5 — FASE BO: la pantallita de actualización');
     /data-testid="boton-descargar-actualizacion"/.test(bnS) && /onClick=\{\(\) => setPantallitaAbierta\(true\)\}/.test(bnS));
   ok('FASE BP: Ajustes abre la misma pantallita (evento rt-abrir-actualizacion)',
     /rt-abrir-actualizacion/.test(bnS) && /rt-abrir-actualizacion/.test(ajS));
-  ok('FASE BP: el APK se guarda con descargarArchivo (Documentos nativo)',
-    /descargarArchivo/.test(bnS));
+  ok('FASE BP: descarga NATIVA (Filesystem.downloadFile) directo a Documentos',
+    /descargarApkConProgreso\(info,/.test(bnS) && leer('src/services/actualizacion.ts').includes('Filesystem.downloadFile'));
 }
 
 console.log(`\n═══ FASE BN+BO: ${pass} ✓ · ${fail} ✗ ═══`);

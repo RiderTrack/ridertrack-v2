@@ -9,7 +9,7 @@
 # E2E SEGURO (cuenta de PRUEBA, cero toques a producción ni al
 # doc del bot):
 #   S1. login
-#   S2. 🔄 BO: fetch de GitHub stubeado (v0.14.1) → LA PANTALLITA
+#   S2. 🔄 BO: fetch de GitHub stubeado (v0.14.2) → LA PANTALLITA
 #       salta SOLA al centro «¡Hay una nueva versión! — Actualizar
 #       ahora» → «Más tarde» la cierra y queda el banner → posponer
 #       queda recordado en el teléfono
@@ -77,9 +77,9 @@ agent-browser eval "(() => { localStorage.clear(); try { indexedDB.deleteDatabas
 agent-browser reload >/dev/null
 sleep 7
 # 🔄 BN+BO: stub de api.github.com ANTES de que monte el banner (que
-# monta al loguearse) — devuelve un release v0.14.1 con APK (la app
-# instalada es v0.14.0 → el chequeo ve una MÁS NUEVA → pantallita)
-agent-browser eval "(() => { const f = window.fetch.bind(window); window.fetch = (u, o) => String(u).includes('api.github.com') ? Promise.resolve({ ok: true, json: async () => ({ tag_name: 'v0.14.1', body: 'e2e bo', published_at: '2026-12-14T12:00:00Z', assets: [{ name: 'RiderTrackV2.apk', browser_download_url: 'https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.14.1/RiderTrackV2.apk' }] }) }) : f(u, o); return 'stub-listo'; })()" >/dev/null
+# monta al loguearse) — devuelve un release v0.14.2 con APK (la app
+# instalada es v0.14.1 → el chequeo ve una MÁS NUEVA → pantallita)
+agent-browser eval "(() => { const f = window.fetch.bind(window); window.fetch = (u, o) => String(u).includes('api.github.com') ? Promise.resolve({ ok: true, json: async () => ({ tag_name: 'v0.14.2', body: 'e2e bo', published_at: '2026-12-14T12:00:00Z', assets: [{ name: 'RiderTrackV2.apk', browser_download_url: 'https://github.com/RiderTrack/ridertrack-v2/releases/download/v0.14.2/RiderTrackV2.apk' }] }) }) : f(u, o); return 'stub-listo'; })()" >/dev/null
 # 🔄 BN: limpiar el "posponer" de corridas anteriores (si no, el banner no debe aparecer)
 agent-browser eval "(() => { localStorage.removeItem('rt_actualizacion_ignorada'); return 'ok' })()" >/dev/null
 if esperar_selector "input[type=email]" 8; then
@@ -117,22 +117,22 @@ set_input_soles() { # $1 = "gasto" | "ultimo" (contado), $2 = valor
   sleep 0.8
 }
 
-echo "── 2. 🔄 BO — LA PANTALLITA salta sola (GitHub stubeado con v0.14.1)"
+echo "── 2. 🔄 BO — LA PANTALLITA salta sola (GitHub stubeado con v0.14.2)"
 if esperar_selector "[data-testid=modal-actualizacion]" 20; then ok "la pantallita aparece SOLA al centro"; else fail "pantallita de actualización"; agent-browser screenshot /tmp/bo-s2-modal.png; fi
 if esperar_texto "Hay una nueva versión" 6; then ok "dice «¡Hay una nueva versión!»"; else fail "título de la pantallita"; fi
-if esperar_texto "RiderTrack v0.14.1" 6; then ok "muestra la versión nueva (v0.14.1)"; else fail "versión en la pantallita"; fi
+if esperar_texto "RiderTrack v0.14.2" 6; then ok "muestra la versión nueva (v0.14.2)"; else fail "versión en la pantallita"; fi
 BOTON_YA=$(agent-browser eval "((() => { const b=document.querySelector('[data-testid=boton-actualizar-ahora]'); return b && b.textContent.includes('Actualizar ahora') ? 'con-boton' : 'sin-boton'; })())" 2>/dev/null | tr -d '\r\n" ')
 if [ "$BOTON_YA" = "con-boton" ]; then ok "el botón «Actualizar ahora» está"; else fail "botón actualizar ahora"; fi
 # «Más tarde» → la pantallita se cierra y queda el banner de recordatorio
 agent-browser eval "((() => { const b=document.querySelector('[data-testid=boton-mas-tarde]'); if(b){b.click();return 'mas-tarde'} return 'no' })())" >/dev/null
 sleep 1.5
 if esperar_selector "[data-testid=banner-actualizacion]" 12; then ok "«Más tarde» cierra la pantallita y queda el banner verde"; else fail "banner tras cerrar la pantallita"; agent-browser screenshot /tmp/bo-s2-banner.png; fi
-if esperar_texto "Descargar v0.14.1" 8; then ok "el banner dice v0.14.1 con botón Descargar"; else fail "texto del banner"; fi
+if esperar_texto "Descargar v0.14.2" 8; then ok "el banner dice v0.14.2 con botón Descargar"; else fail "texto del banner"; fi
 # posponer (la ✖) → el teléfono lo recuerda
 agent-browser eval "((() => { const b=[...document.querySelectorAll('button')].find(x => (x.getAttribute('aria-label')||'').indexOf('Posponer') >= 0); if(b){b.click(); return 'pospuesto'} return 'sin-x' })())" >/dev/null
 sleep 1.5
-POS_OK=$(agent-browser eval "((() => { return localStorage.getItem('rt_actualizacion_ignorada') === 'v0.14.1' ? 'recordado' : 'NO'; })())" 2>/dev/null | tr -d '\r\n" ')
-if [ "$POS_OK" = "recordado" ]; then ok "pospuesta v0.14.1 → no vuelve a molestar"; else fail "posponer no quedó recordado"; fi
+POS_OK=$(agent-browser eval "((() => { return localStorage.getItem('rt_actualizacion_ignorada') === 'v0.14.2' ? 'recordado' : 'NO'; })())" 2>/dev/null | tr -d '\r\n" ')
+if [ "$POS_OK" = "recordado" ]; then ok "pospuesta v0.14.2 → no vuelve a molestar"; else fail "posponer no quedó recordado"; fi
 if esperar_selector "[data-testid=modal-actualizacion]" 4; then fail "la pantallita no debía volver"; else ok "la pantallita se fue al posponer"; fi
 if esperar_selector "[data-testid=banner-actualizacion]" 4; then fail "el banner no debía volver a aparecer"; else ok "el banner se fue al posponer"; fi
 

@@ -27,7 +27,7 @@
 //       + labels bonitos, QR diferencia el tuyo del de la
 //       empresa, toast «pagó con Yape Rudy», migración colgada
 //       del arranque y del refrescar, METODOS_RIDER consistente
-//   G4. versiones 0.14.0
+//   G4. versiones 0.14.1
 // ═══════════════════════════════════════════════════════════
 import { createRequire } from 'module';
 import path from 'path';
@@ -346,9 +346,9 @@ console.log('\n▶ G4 — versiones');
   const leer = (p) => readFileSync(path.join(REPO, p), 'utf8');
   const pkg = leer('package.json');
   const aj = leer('src/drivertrack/components/AjustesView.tsx');
-  ok('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
-  ok('AjustesView → v0.14.0 + FASE BL en el changelog',
-    aj.includes('v0.14.0') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
+  ok('package.json → 0.14.1', pkg.includes('"version": "0.14.1"'));
+  ok('AjustesView → v0.14.1 + FASE BL en el changelog',
+    aj.includes('v0.14.1') && aj.includes('FASE BL') && aj.includes('Yape Rudy'));
 }
 
 console.log(`\n${'═'.repeat(52)}`);

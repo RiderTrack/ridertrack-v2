@@ -12,7 +12,7 @@
 // sigue la convención v0.11.39 → versión 0.11.39.
 // ═══════════════════════════════════════════════════════════
 
-export const VERSION_APP = '0.14.0';
+export const VERSION_APP = '0.14.1';
 
 const REPO_GITHUB = 'RiderTrack/ridertrack-v2';
 const CLAVE_IGNORADA = 'rt_actualizacion_ignorada';
@@ -127,14 +127,19 @@ export function abrirDescargaApk(url: string): boolean {
 }
 
 // ═══════════════════════════════════════════════════════════
-// ⬇️ FASE BP: LA DESCARGA SE VE — en vez de tirar el link al
-// navegador y que la descarga pase «afuera» sin que se vea nada,
-// la app baja el APK ELLA MISMA con un fetch por trozos y
-// reporta cada MB en vivo (barra de progreso, porcentaje, MB de
-// MB). GitHub manda CORS + content-length en los assets de
-// release, así que el progreso es REAL (no simulado). Al terminar
-// el blob se guarda con el descargarArchivo de siempre (APK →
-// carpeta Documentos del teléfono; web → descarga del navegador).
+// ⬇️ FASE BP: LA DESCARGA SE VE — v2 (v0.14.1, la que funciona).
+// La primera versión bajaba el APK con un fetch() del WebView…
+// y en el APK eso SIEMPRE rebotó con «Failed to fetch»: GitHub
+// NO manda CORS en los assets de release (ni el 302 de
+// github.com ni el balde final envían Access-Control-Allow-
+// Origin — problema conocido y documentado de GitHub). El fix
+// de verdad (como resolvieron en ionic-team/capacitor#5964):
+// bajar NATIVO con @capacitor/filesystem — Filesystem.download
+// File usa el HTTP del teléfono (OkHttp), sigue los redirects
+// SIN CORS, escribe el APK DIRECTO en la carpeta Documentos y
+// tira eventos «progress» con los bytes reales (bytes +
+// contentLength, cada ~100ms en Android). En la web no hay
+// plugin nativo → la baja el navegador (ahí no hay CORS).
 // ═══════════════════════════════════════════════════════════
 
 /** Cuánto llevamos del APK, en vivo. `total` 0 = el servidor
@@ -148,46 +153,93 @@ export interface ProgresoDescarga {
   porcentaje: number;
 }
 
-/** Descarga el APK con progreso REAL: fetch por stream, cada
- *  trozo recibido avisa cuántos bytes van. El que llama muestra
- *  la barra; si algo falla (sin internet, cortado) rechaza y el
- *  error se muestra en la pantallita con botón «Reintentar» y
- *  respaldo por el navegador (abrirDescargaApk). */
+/** Dónde quedó el APK al terminar la descarga. */
+export type DestinoDescargaApk = 'documentos' | 'web';
+
+/** Descarga el APK de la actualización:
+ *  - APK: descarga NATIVA (Filesystem.downloadFile) — progreso
+ *    REAL por eventos, guarda directo en la carpeta Documentos
+ *    del teléfono, sin CORS de por medio.
+ *  - Web: la baja el navegador (GitHub no da CORS para fetch).
+ * Si algo falla rechaza con Error en español → la pantallita
+ * muestra «Reintentar» + el respaldo por el navegador. */
 export async function descargarApkConProgreso(
-  url: string,
+  info: InfoActualizacion,
   alProgresar: (p: ProgresoDescarga) => void,
   senal?: AbortSignal,
-): Promise<Blob> {
-  const r = await fetch(url, { signal: senal });
-  if (!r.ok) throw new Error(`GitHub respondió ${r.status} — probá en un rato`);
-  // content-length es header CORS-safelisted: se lee siempre
-  const total = Number(r.headers.get('content-length') || 0) || 0;
-
-  // WebView sin ReadableStream (raro pero posible) → blob de una
-  // y progreso al 100 de un golpe (mejor que romperse)
-  if (!r.body) {
-    const b = await r.blob();
-    alProgresar({ recibidos: b.size, total: b.size || 0, porcentaje: 100 });
-    return b;
+): Promise<DestinoDescargaApk> {
+  // ── ¿APK (nativo) o web? (import dinámico: la web no lo tiene) ──
+  let esApk = false;
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    esApk = Capacitor.isNativePlatform();
+  } catch {
+    esApk = false;
   }
 
-  const lector = r.body.getReader();
-  const pedazos: BlobPart[] = [];
-  let recibidos = 0;
-  alProgresar({ recibidos: 0, total, porcentaje: total ? 0 : 0 });
-  for (;;) {
-    const { done, value } = await lector.read();
-    if (done) break;
-    if (value) {
-      pedazos.push(value as unknown as BlobPart);
-      recibidos += value.byteLength;
-      alProgresar({
-        recibidos,
-        total: total || recibidos,
-        porcentaje: total ? Math.min(100, Math.round((recibidos / total) * 100)) : 0,
-      });
+  // ── WEB: sin plugin, y GitHub no da CORS para el fetch → que
+  // la baje el navegador (con SU barra de progreso) y avisamos
+  // dónde quedó. ──
+  if (!esApk) {
+    abrirDescargaApk(info.urlApk);
+    return 'web';
+  }
+
+  // ── APK: HTTP NATIVO del teléfono — el muro de GitHub no
+  // aplica, los redirects se siguen solos y el progreso llega
+  // por eventos reales. Escribe directo en Documentos (el
+  // mismo lugar de siempre), pidiendo permiso él solo si hace
+  // falta. ──
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const nombre = `RiderTrackV2-v${info.version}.apk`;
+  let ultimos: ProgresoDescarga = { recibidos: 0, total: 0, porcentaje: 0 };
+  let oyente: { remove: () => Promise<void> } | null = null;
+  try {
+    oyente = await Filesystem.addListener(
+      'progress',
+      (p: { url?: string; bytes?: number; contentLength?: number }) => {
+        // si el usuario canceló, ignorar lo que siga llegando (la
+        // pantallita ya volvió atrás; el archivo que quede a medias
+        // se pisa solo en la próxima descarga — no se borra nada)
+        if (senal?.aborted) return;
+        const recibidos = p.bytes ?? ultimos.recibidos;
+        const total = p.contentLength || ultimos.total || 0;
+        ultimos = {
+          recibidos,
+          total,
+          porcentaje: total ? Math.min(100, Math.round((recibidos / total) * 100)) : 0,
+        };
+        alProgresar(ultimos);
+      },
+    );
+    await Filesystem.downloadFile({
+      url: info.urlApk,
+      path: nombre,
+      directory: Directory.Documents,
+      recursive: true,
+      progress: true, // sin esto no llegan los eventos de progreso
+    });
+    // si sabemos el total, cerrar la barra al 100% (el último
+    // evento puede llegar justo antes de terminar)
+    if (!senal?.aborted && ultimos.total) {
+      alProgresar({ recibidos: ultimos.total, total: ultimos.total, porcentaje: 100 });
+    }
+    return 'documentos';
+  } catch (e: unknown) {
+    if (senal?.aborted) throw new Error('Descarga cancelada');
+    const bruto = String((e as { message?: string })?.message || '');
+    throw new Error(
+      /timeout|timed?\s?out/i.test(bruto)
+        ? 'GitHub tardó demasiado — revisá tu internet y reintentá'
+        : /failed to fetch|network/i.test(bruto)
+          ? 'No se pudo conectar con GitHub — revisá tu internet'
+          : 'No se pudo bajar el APK — reintentá o descargalo por el navegador',
+    );
+  } finally {
+    try {
+      await oyente?.remove();
+    } catch {
+      /* ya removido */
     }
   }
-  if (!recibidos) throw new Error('La descarga vino vacía — revisá tu internet');
-  return new Blob(pedazos, { type: 'application/vnd.android.package-archive' });
 }

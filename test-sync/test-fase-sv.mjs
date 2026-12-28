@@ -362,9 +362,9 @@ console.log('\n▶ S9 — integración en la app (checks estáticos)');
   ok('🔒 PRIVACIDAD: persiste solo en localStorage', /localStorage\.setItem/.test(readFileSync(OUT_CORE, 'utf8')));
 
   // versiones 0.12.0
-  ok('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
-  ok('VERSION_APP → 0.14.0', act.includes("VERSION_APP = '0.14.0'"));
-  ok('AjustesView → v0.14.0 + FASE SV en el changelog', aj.includes('v0.14.0') && aj.includes('FASE SV'));
+  ok('package.json → 0.14.1', pkg.includes('"version": "0.14.1"'));
+  ok('VERSION_APP → 0.14.1', act.includes("VERSION_APP = '0.14.1'"));
+  ok('AjustesView → v0.14.1 + FASE SV en el changelog', aj.includes('v0.14.1') && aj.includes('FASE SV'));
   ok('README: módulo Supervivencia en la tabla', /Supervivencia/.test(readme));
 }
 

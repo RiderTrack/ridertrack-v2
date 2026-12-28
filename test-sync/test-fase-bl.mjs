@@ -261,8 +261,8 @@ console.log('\n▶ G4 — contrato de fuente (cajaCore / caja.ts / CajaCard / ve
   ok('CajaCard: título de gastos según el día', /Gastos del \$\{fechaCorta\(fechaCierre\)\}/.test(uiS) && /Gastos de hoy/.test(uiS));
 
   // versiones
-  ok('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
-  ok('AjustesView → v0.14.0 + FASE BL en el changelog', aj.includes('v0.14.0') && aj.includes('FASE BL'));
+  ok('package.json → 0.14.1', pkg.includes('"version": "0.14.1"'));
+  ok('AjustesView → v0.14.1 + FASE BL en el changelog', aj.includes('v0.14.1') && aj.includes('FASE BL'));
 }
 
 // ══ resumen ══
