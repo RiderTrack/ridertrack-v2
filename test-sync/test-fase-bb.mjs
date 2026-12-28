@@ -188,9 +188,9 @@ console.log('\n8) 🔢 versión y changelog');
 {
   const pkg = leer('../package.json');
   // 💜 FASE BK: la versión siguió avanzando (0.11.39) — el guardian apunta a la actual
-check('package.json → 0.13.1', pkg.includes('"version": "0.13.1"'));
+check('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
   const aj = leer('../src/drivertrack/components/AjustesView.tsx');
-  check('AjustesView muestra la versión actual (0.13.1, FASE BK)', aj.includes('v0.13.1') && aj.includes('FASE BL'));
+  check('AjustesView muestra la versión actual (0.14.0, FASE BK)', aj.includes('v0.14.0') && aj.includes('FASE BL'));
   const fs2 = leer('../src/services/firestore.ts');
   check('ConfigCuentas tiene ventasMensajes', fs2.includes('ventasMensajes?: MensajeVenta[]'));
 }

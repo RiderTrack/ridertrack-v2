@@ -14,7 +14,7 @@ RiderTrack V2 es la nueva interfaz React del sistema RiderTrack: un panel comple
 | 📦 Pedidos | Alta, control de entrega, pagos y evidencia fotográfica |
 | 🧭 Rutas | Optimización, cronómetro, odómetro GPS y modo moto |
 | 🗺️ Mapas | Google Maps y Leaflet en vivo con seguimiento |
-| 🧭 Supervivencia | Tu guía de ruta: baños, comida barata, mecánicos, llanterías… con «Baño urgente», Cómo llegar y respaldo JSON — todo local |
+| 🧭 Supervivencia | Tu guía de ruta: baños, comida barata, mecánicos, llanterías… con «Baño urgente», Cómo llegar y respaldo JSON — todo local. 🚻 FASE BQ: mapa de baños públicos del Perú (1.117 de OpenStreetMap) con puntitos por tarifa (gratis/pago/clientes/sin dato) |
 | 💬 WhatsApp | RiderChat (API oficial Meta) y WhatsApp personal (Baileys) |
 | 🎵 Medios | Spotify, radio HLS, podcasts y YouTube con mini-reproductor |
 | 💰 Caja | Resumen diario, historial y exportación a Excel |
@@ -92,4 +92,4 @@ También se puede lanzar manualmente: **Actions → Build RiderTrack V2 APK → 
 
 ## 🗺️ Historial de fases
 
-El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS, mantenimiento, **FASE SV — Modo Supervivencia** (la guía de ruta personal del rider: baños, comida barata, mecánicos y categorías propias, con «Baño urgente» y lista offline) y **FASE BP — La descarga se ve** (la pantallita de actualización descarga el APK dentro de la app, con barra de progreso en vivo y guardado en Documentos).
+El desarrollo avanza por fases trazables en el historial de commits (F2.x – F5.1): mapas en vivo, chat Baileys, RiderChat, medios por chat personal, estudio de temas, modo moto, odómetro GPS, mantenimiento, **FASE SV — Modo Supervivencia** (la guía de ruta personal del rider: baños, comida barata, mecánicos y categorías propias, con «Baño urgente» y lista offline), **FASE BQ — Mapa de baños públicos** (1.117 baños del Perú de la base abierta OpenStreetMap: puntitos por tarifa, guardar en tu guía y baño urgente ampliado) y **FASE BP — La descarga se ve** (la pantallita de actualización descarga el APK dentro de la app, con barra de progreso en vivo y guardado en Documentos).

@@ -69,12 +69,27 @@ import {
   LugarSupervivencia,
   CategoriaSupervivencia,
   LugarConDistancia,
+  CostoLugar,
 } from '../utils/supervivenciaCore';
+import {
+  BANOS_PUBLICOS_OSM,
+  BanoPublicoOSM,
+  CONTEO_COSTO,
+  ATRIBUCION_OSM,
+  banoPublicoMasCercano,
+  CostoBano,
+} from '../data/banosPublicos';
 
 interface SupervivenciaViewProps {
   uid?: string | null;
   onShowToast?: (title: string, desc?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
+
+/** Resultado de «🚻 Baño urgente»: tu baño guardado o uno
+ *  público de la base OSM — el más cercano de los dos gana. */
+type Urgente =
+  | { tipo: 'mio'; ld: LugarConDistancia }
+  | { tipo: 'publico'; bano: BanoPublicoOSM; distM: number };
 
 type ToastFn = NonNullable<SupervivenciaViewProps['onShowToast']>;
 
@@ -99,6 +114,27 @@ const EMOJIS_SUGERIDOS = [
   '⛽', '🏪', '🏥', '💊', '🛡️', '⚠️', '📱', '🏦', '🅿️', '🚿',
   '🧰', '🧽', '🧺', '🍖', '🍜', '🍚', '🥤', '🍺', '🎵', '⚽',
 ];
+
+// ── FASE BQ (v0.14.0): la tarifa del baño, estilo Flush ──
+
+/** Color del puntito en el mapa según la tarifa */
+const COLOR_COSTO: Record<CostoBano | CostoLugar, string> = {
+  gratis: '#22c55e', // 🟢 verde — entra gratis
+  pago: '#ef4444', // 🔴 rojo — se paga
+  clientes: '#f59e0b', // 🟠 naranja — clientes de un local
+  desconocido: '#94a3b8', // ⚪ gris — sin dato
+};
+
+/** Chip corto de tarifa */
+const ETIQUETA_COSTO: Record<CostoBano | CostoLugar, string> = {
+  gratis: 'Gratis',
+  pago: 'Con pago',
+  clientes: 'Para clientes',
+  desconocido: 'Sin dato',
+};
+
+/** Clave del toggle «ver baños públicos» (preferencia local, no sensible) */
+const CLAVE_BANOS_PUBLICOS = 'rt_sv_banos_publicos_v1';
 
 // ═══════════════════════════════════════════════════════════
 // MODAL GUARDAR / EDITAR LUGAR
@@ -128,6 +164,7 @@ interface ModalLugarProps {
     calificacion: number;
     horario: string;
     distrito?: string;
+    costo?: CostoLugar;
   }) => void;
   onShowToast?: ToastFn;
 }
@@ -148,6 +185,8 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
   const [horario, setHorario] = useState(datos.lugar?.horario || '');
   const [calificacion, setCalificacion] = useState(datos.lugar?.calificacion || 0);
   const [distrito, setDistrito] = useState(datos.lugar?.distrito || '');
+  // 🚻 FASE BQ: tarifa del lugar (gratis / con pago / para clientes)
+  const [costo, setCosto] = useState<CostoLugar>(datos.lugar?.costo || 'desconocido');
 
   // ── pin ACTUAL del modal (se mueve buscando la dirección o con
   //    «Mi ubicación GPS»). 🩹 ARREGLO 28-dic: antes este pin movido
@@ -248,6 +287,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
       calificacion,
       horario: horario.trim(),
       distrito: distrito.trim() || undefined,
+      costo: costo === 'desconocido' ? undefined : costo,
     });
   };
 
@@ -386,6 +426,36 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
             placeholder="L-S 8am-10pm (opcional)"
             className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/70 border border-slate-700 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
           />
+        </div>
+      </div>
+
+      {/* 🚻 FASE BQ: ¿cuánto cuesta? — chips de tarifa */}
+      <div>
+        <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5 block">
+          ¿Cuánto cuesta usarlo? (baños y más)
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {(['gratis', 'pago', 'clientes', 'desconocido'] as CostoLugar[]).map((c) => {
+            const activa = costo === c;
+            return (
+              <button
+                key={c}
+                onClick={() => setCosto(c)}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
+                  activa
+                    ? 'text-white border-transparent shadow-lg'
+                    : 'bg-slate-900/60 border-slate-700 text-slate-300 hover:bg-slate-800'
+                }`}
+                style={activa ? { backgroundColor: COLOR_COSTO[c] } : undefined}
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-white/60"
+                  style={{ backgroundColor: COLOR_COSTO[c], opacity: activa ? 1 : 0.6 }}
+                />
+                {ETIQUETA_COSTO[c]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -618,7 +688,32 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const [confirmandoBorrar, setConfirmandoBorrar] = useState<string | null>(null);
 
   // ── Baño urgente ─────────────────────────────────────────
-  const [urgente, setUrgente] = useState<LugarConDistancia | null>(null);
+  const [urgente, setUrgente] = useState<Urgente | null>(null);
+
+  // ── FASE BQ: base de baños públicos (OSM) ──────────────
+  /** ver/ocultar los puntitos de la base en el mapa y la lista */
+  const [verBanosPublicos, setVerBanosPublicos] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CLAVE_BANOS_PUBLICOS) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(CLAVE_BANOS_PUBLICOS, verBanosPublicos ? 'on' : 'off');
+    } catch {
+      /* sin storage — solo no persiste */
+    }
+  }, [verBanosPublicos]);
+  /** chips de tarifa: qué puntitos mostrar (verde/rojo/naranja/gris) */
+  const [verCosto, setVerCosto] = useState<Record<CostoBano, boolean>>({
+    gratis: true,
+    pago: true,
+    clientes: true,
+    desconocido: true,
+  });
+  const alternarCosto = (c: CostoBano) => setVerCosto((v) => ({ ...v, [c]: !v[c] }));
 
   // ── Mapa Leaflet ─────────────────────────────────────────
   const [estilo, setEstilo] = useState<EstiloMapa>(() => getEstiloMapa());
@@ -626,9 +721,12 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.LayerGroup | null>(null);
   const lugaresLayerRef = useRef<L.LayerGroup | null>(null);
+  const banosSeedLayerRef = useRef<L.LayerGroup | null>(null);
   const miPosMarkerRef = useRef<L.Marker | null>(null);
   const claveVistaRef = useRef('');
   const markerRefs = useRef<Record<string, L.Marker>>({});
+  /** refs de los puntitos públicos (para abrir su popup desde la lista) */
+  const banosMarkerRefs = useRef<Record<number, L.CircleMarker>>({});
 
   // ── Import (input file oculto) ───────────────────────────
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -664,6 +762,16 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     [estado.lugares]
   );
 
+  /** 🚻 FASE BQ: los baños públicos más cercanos (top 8, con GPS) */
+  const banosCercanos = useMemo(() => {
+    if (!miPosicion) return [];
+    return BANOS_PUBLICOS_OSM.filter((b) => verCosto[b.costo])
+      .map((b) => ({ bano: b, distM: distanciaMetros(miPosicion.lat, miPosicion.lng, b.lat, b.lng) }))
+      .sort((a, b) => a.distM - b.distM)
+      .slice(0, 8);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [miPosicion, verCosto]);
+
   // ── GPS en vivo (mismo patrón resistente del mapa) ──────
   useEffect(() => {
     setGpsEstado('buscando');
@@ -696,12 +804,14 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
     tileRef.current.addTo(map);
     lugaresLayerRef.current = L.layerGroup().addTo(map);
+    banosSeedLayerRef.current = L.layerGroup().addTo(map); // FASE BQ: puntitos de baños públicos
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
       lugaresLayerRef.current = null;
+      banosSeedLayerRef.current = null;
       miPosMarkerRef.current = null;
       markerRefs.current = {};
     };
@@ -779,6 +889,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
         `<div style="font-size:11.5px;line-height:1.6">` +
         (l.calificacion > 0 ? `<div><b>Tu nota:</b> <span style="color:#fbbf24">${estrellasDe(l.calificacion)}</span></div>` : '') +
         (l.precio != null ? `<div><b>Precio:</b> S/ ${l.precio.toFixed(2)}</div>` : '') +
+        (l.costo ? `<div><b>Tarifa:</b> <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[l.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>${ETIQUETA_COSTO[l.costo]}</div>` : '') +
         (l.horario ? `<div><b>Horario:</b> ${esc(l.horario)}</div>` : '') +
         (l.nota ? `<div style="opacity:0.85">${esc(l.nota)}</div>` : '') +
         `</div>` +
@@ -803,6 +914,79 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lugaresOrdenados, miPosicion, filtroCategoria]);
+
+  // ── FASE BQ (v0.14.0): puntitos de BAÑOS PÚBLICOS en el mapa ──
+  // La base OSM es solo lectura: puntitos de color según tarifa
+  // (🟢 gratis · 🔴 con pago · 🟠 clientes · ⚪ sin dato), con popup
+  // para navegar o guardar en TU guía. No depende de la lista
+  // del usuario ni de fitBounds: siempre a la vista.
+  useEffect(() => {
+    const layer = banosSeedLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!verBanosPublicos) return;
+
+    const prefNav = getAppNavegacion();
+    for (const b of BANOS_PUBLICOS_OSM) {
+      if (!verCosto[b.costo]) continue;
+      const m = L.circleMarker([b.lat, b.lng], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 1.5,
+        fillColor: COLOR_COSTO[b.costo],
+        fillOpacity: 0.95,
+      }).bindTooltip(
+        `🚻 ${b.nombre || 'Baño público'} · ${ETIQUETA_COSTO[b.costo]}`,
+        { className: 'rtmap-tooltip', direction: 'top', offset: [0, -8] }
+      );
+
+      const btnGoogle = `<a href="${urlNavegacionGoogle(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#2563eb;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🛵 Google</a>`;
+      const btnWaze = `<a href="${urlNavegacionWaze(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#06b6d4;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🚗 Waze</a>`;
+      const navLinks = prefNav === 'google' ? btnGoogle : prefNav === 'waze' ? btnWaze : btnGoogle + btnWaze;
+
+      const popup =
+        `<div style="min-width:200px">` +
+        `<div style="font-weight:800;font-size:13px;margin-bottom:2px">🚻 ${esc(b.nombre || 'Baño público')}</div>` +
+        `<div style="opacity:0.8;font-size:11px;margin-bottom:6px">` +
+        `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[b.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>` +
+        `${ETIQUETA_COSTO[b.costo]}${b.horario ? ` · 🕒 ${esc(b.horario)}` : ''}` +
+        `</div>` +
+        `<div style="opacity:0.7;font-size:11px;margin-bottom:6px">Baño de la base pública — confirmá al llegar 📍</div>` +
+        `<div style="display:flex;flex-wrap:wrap;gap:6px">${navLinks}</div>` +
+        `<button data-rt-guardar-seed="${b.idx}" style="margin-top:8px;width:100%;background:#059669;color:#fff;border:none;padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer">💾 Guardar en mi guía (le ponés tu nota)</button>` +
+        `<div style="opacity:0.45;font-size:8.5px;margin-top:7px">${ATRIBUCION_OSM}</div>` +
+        `</div>`;
+      m.bindPopup(popup, { className: 'rtmap-popup', closeButton: true });
+      banosMarkerRefs.current[b.idx] = m;
+      m.addTo(layer);
+    }
+    // NOTA: sin depender de miPosicion a propósito — así NO se
+    // reconstruyen los 1.117 puntitos con cada tic del GPS (la
+    // distancia vive en la lista y en la tarjeta de urgente).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verBanosPublicos, verCosto]);
+
+  // ── Guardar baño público desde el popup (clicks delegados) ──
+  // El botón vive en el HTML del popup de Leaflet — un solo
+  // listener en el contenedor del mapa lo atiende.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const cont = map.getContainer();
+    const onClick = (ev: Event) => {
+      const btn = (ev.target as HTMLElement).closest('[data-rt-guardar-seed]');
+      if (!btn) return;
+      const idx = Number(btn.getAttribute('data-rt-guardar-seed'));
+      const bano = BANOS_PUBLICOS_OSM[idx];
+      if (bano) {
+        guardarBanoPublico(bano);
+        map.closePopup();
+      }
+    };
+    cont.addEventListener('click', onClick);
+    return () => cont.removeEventListener('click', onClick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Mi posición en el mapa (puntito azul pulsante) ───────
   useEffect(() => {
@@ -843,9 +1027,9 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     import('../services/mapStyle').then(({ setEstiloMapa }) => setEstiloMapa(siguiente));
   };
 
-  /** 🚻 BAÑO URGENTE: el baño guardado MÁS cercANO, listo para
-   *  navegar. Sin GPS vivo → un fix puntual; sin baños guardados
-   *  → aviso honesto (y el tip de guardarlos). */
+  /** 🚻 BAÑO URGENTE — FASE BQ: ahora mira TU guía Y la base
+   *  pública: gana el más cercano de los dos. Sin GPS vivo →
+   * fix puntual; sin ninguno → aviso honesto. */
   const buscarBanoUrgente = async () => {
     let pos = miPosicion;
     if (!pos) {
@@ -856,24 +1040,59 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       toast('Sin GPS', 'No pude ubicarte — activá la ubicación e intentá de nuevo', 'error');
       return;
     }
-    // el baño de fábrica; si no guardaste ninguno, aviso honesto
-    if (!estado.lugares.some((l) => l.categoriaId === 'bano')) {
+    // el más cercano de TU guía…
+    const mio = masCercanoPorCategoria('bano', pos.lat, pos.lng);
+    // …y el más cercano de la base pública (Lima y todo el Perú)
+    const publico = banoPublicoMasCercano(pos.lat, pos.lng);
+
+    if (!mio && !publico) {
       toast(
-        'No tenés baños guardados',
+        'No encontré baños cerca',
         'Guardá uno con 📍 Guardar aquí la próxima vez que veas uno bueno — este botón es ORO en ruta',
         'warning'
       );
       return;
     }
-    const masCercano = masCercanoPorCategoria('bano', pos.lat, pos.lng);
-    if (!masCercano) return;
-    setUrgente(masCercano);
-    // centrar el mapa en él y abrir su popup
-    if (mapRef.current) {
-      mapRef.current.setView([masCercano.lugar.lat, masCercano.lugar.lng], 16, { animate: true });
-      markerRefs.current[masCercano.lugar.id]?.openPopup();
+
+    // gana el más cercano de los dos
+    const ganaPublico = !mio || (publico && publico.distM < mio.distM);
+    if (ganaPublico && publico) {
+      setUrgente({ tipo: 'publico', bano: publico.bano, distM: publico.distM });
+      if (mapRef.current) {
+        mapRef.current.setView([publico.bano.lat, publico.bano.lng], 17, { animate: true });
+        banosMarkerRefs.current[publico.bano.idx]?.openPopup();
+      }
+      toast(
+        '🚻 Baño público más cercano',
+        `${publico.bano.nombre || 'Baño público'} · a ${formatearDistancia(publico.distM)} · ${ETIQUETA_COSTO[publico.bano.costo]}`,
+        'success'
+      );
+      return;
     }
-    toast('🚻 Baño más cercano', `${masCercano.lugar.nombre} · a ${formatearDistancia(masCercano.distM)}`, 'success');
+    if (mio) {
+      setUrgente({ tipo: 'mio', ld: mio });
+      // centrar el mapa en él y abrir su popup
+      if (mapRef.current) {
+        mapRef.current.setView([mio.lugar.lat, mio.lugar.lng], 16, { animate: true });
+        markerRefs.current[mio.lugar.id]?.openPopup();
+      }
+      toast('🚻 Baño más cercano', `${mio.lugar.nombre} · a ${formatearDistancia(mio.distM)}`, 'success');
+    }
+  };
+
+  /** 💾 Guardar un baño de la base pública en TU guía (le ponés
+   *  tu nota y calificación) — desde el popup del mapa o la lista */
+  const guardarBanoPublico = (b: BanoPublicoOSM) => {
+    agregarLugar({
+      nombre: b.nombre || 'Baño público',
+      categoriaId: 'bano',
+      lat: b.lat,
+      lng: b.lng,
+      nota: 'De la base pública OpenStreetMap',
+      costo: b.costo === 'desconocido' ? undefined : b.costo,
+      horario: b.horario,
+    });
+    toast('💾 Guardado en tu guía', `${b.nombre || 'Baño público'} — ahora ponéle tu nota desde la lista`, 'success');
   };
 
   /** 📍 Guardar aquí (desde mi ubicación GPS actual) */
@@ -900,6 +1119,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     calificacion: number;
     horario: string;
     distrito?: string;
+    costo?: CostoLugar;
   }) => {
     if (!modalLugar) return;
     if (modalLugar.lugar) {
@@ -916,7 +1136,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const borrarLugar = (l: LugarSupervivencia) => {
     eliminarLugar(l.id);
     setConfirmandoBorrar(null);
-    if (urgente?.lugar.id === l.id) setUrgente(null);
+    if (urgente?.tipo === 'mio' && urgente.ld.lugar.id === l.id) setUrgente(null);
     toast('🗑️ Lugar borrado', l.nombre, 'info');
   };
 
@@ -924,6 +1144,14 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     if (mapRef.current) {
       mapRef.current.setView([l.lat, l.lng], 16, { animate: true });
       markerRefs.current[l.id]?.openPopup();
+    }
+  };
+
+  /** 🚻 Ver un baño público de la base en el mapa (zoom + popup) */
+  const verBanoSeedEnMapa = (b: BanoPublicoOSM) => {
+    if (mapRef.current) {
+      mapRef.current.setView([b.lat, b.lng], 17, { animate: true });
+      banosMarkerRefs.current[b.idx]?.openPopup();
     }
   };
 
@@ -1065,6 +1293,22 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           >
             <TagIcon className="w-3.5 h-3.5" /> Categorías ({estado.categorias.length})
           </button>
+          {/* 🚻 FASE BQ: toggle de la base pública de baños */}
+          <button
+            onClick={() => setVerBanosPublicos((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+              verBanosPublicos
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:bg-slate-800'
+            }`}
+            title="Mostrar u ocultar los baños públicos de la base OpenStreetMap (Lima y todo el Perú)"
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full border border-white/60"
+              style={{ backgroundColor: verBanosPublicos ? COLOR_COSTO.gratis : '#64748b' }}
+            />
+            🚻 Baños públicos ({BANOS_PUBLICOS_OSM.length}) {verBanosPublicos ? '· a la vista' : '· ocultos'}
+          </button>
           <button
             onClick={exportar}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all"
@@ -1082,7 +1326,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       </div>
 
       {/* ═══ BAÑO URGENTE: RESULTADO ═══ */}
-      {urgente && (
+      {urgente && urgente.tipo === 'mio' && (
         <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-500/15 via-slate-800 to-slate-800 border border-sky-500/40 shadow-xl">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3 min-w-0">
@@ -1090,20 +1334,63 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
                 🚻
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wide text-sky-300">Baño más cercano</p>
-                <p className="text-lg font-black text-white leading-tight truncate">{urgente.lugar.nombre}</p>
+                <p className="text-[10px] font-black uppercase tracking-wide text-sky-300">Baño más cercano — tu guía</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{urgente.ld.lugar.nombre}</p>
                 <p className="text-xs text-slate-300">
-                  a {formatearDistancia(urgente.distM)}
-                  {urgente.lugar.precio != null ? ` · S/ ${urgente.lugar.precio.toFixed(2)}` : ''}
-                  {urgente.lugar.calificacion > 0 ? ` · ${estrellasDe(urgente.lugar.calificacion)}` : ''}
+                  a {formatearDistancia(urgente.ld.distM)}
+                  {urgente.ld.lugar.precio != null ? ` · S/ ${urgente.ld.lugar.precio.toFixed(2)}` : ''}
+                  {urgente.ld.lugar.costo ? ` · ${ETIQUETA_COSTO[urgente.ld.lugar.costo]}` : ''}
+                  {urgente.ld.lugar.calificacion > 0 ? ` · ${estrellasDe(urgente.ld.lugar.calificacion)}` : ''}
                 </p>
-                {urgente.lugar.nota && (
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">{urgente.lugar.nota}</p>
+                {urgente.ld.lugar.nota && (
+                  <p className="text-[11px] text-slate-400 truncate mt-0.5">{urgente.ld.lugar.nota}</p>
                 )}
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <NavegarButton lat={urgente.lugar.lat} lng={urgente.lugar.lng} size="md" label="Ir ya" />
+              <NavegarButton lat={urgente.ld.lugar.lat} lng={urgente.ld.lugar.lng} size="md" label="Ir ya" />
+              <button
+                onClick={() => setUrgente(null)}
+                className="p-2 rounded-xl text-slate-500 hover:text-white hover:bg-slate-700/60 transition-colors"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {urgente && urgente.tipo === 'publico' && (
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-slate-800 to-slate-800 border border-emerald-500/40 shadow-xl">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-2xl shrink-0">
+                🚻
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">Baño público más cercano · base OpenStreetMap</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{urgente.bano.nombre || 'Baño público'}</p>
+                <p className="text-xs text-slate-300">
+                  a {formatearDistancia(urgente.distM)} ·
+                  <span
+                    className="inline-block w-2 h-2 rounded-full mx-1 border border-white/50 align-middle"
+                    style={{ backgroundColor: COLOR_COSTO[urgente.bano.costo] }}
+                  />
+                  {ETIQUETA_COSTO[urgente.bano.costo]}
+                  {urgente.bano.horario ? ` · 🕒 ${urgente.bano.horario}` : ''}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Base pública — confirmá al llegar 📍</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <NavegarButton lat={urgente.bano.lat} lng={urgente.bano.lng} size="md" label="Ir ya" />
+              <button
+                onClick={() => guardarBanoPublico(urgente.bano)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-all active:scale-95"
+                title="Guardar este baño en tu guía, con tu nota y calificación"
+              >
+                💾 Guardar
+              </button>
               <button
                 onClick={() => setUrgente(null)}
                 className="p-2 rounded-xl text-slate-500 hover:text-white hover:bg-slate-700/60 transition-colors"
@@ -1222,6 +1509,24 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
                   {c.emoji} {c.nombre}
                 </span>
               ))}
+            {/* 🚻 FASE BQ: leyenda de la base pública */}
+            {verBanosPublicos && (
+              <>
+                <span className="border-t border-slate-700/70 my-1" />
+                <span className="text-slate-400">🚻 Baños públicos:</span>
+                {(['gratis', 'pago', 'clientes', 'desconocido'] as CostoBano[])
+                  .filter((c) => verCosto[c])
+                  .map((c) => (
+                    <span key={c} className="flex items-center gap-1.5">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-white/60"
+                        style={{ backgroundColor: COLOR_COSTO[c] }}
+                      />
+                      {ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})
+                    </span>
+                  ))}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1235,7 +1540,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           </p>
           <p className="text-xs text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
             {estado.lugares.length === 0
-              ? 'Guardá tu primer lugar: tocá «📍 Guardar aquí» cuando estés en un baño limpio o un menú barato, tocá el mapa donde lo viste, o buscá su dirección al guardar.'
+              ? 'Mirá los puntitos 🚻 del mapa: son baños públicos de la base — tocá uno y «Guardar en mi guía». O guardá tu primer lugar con «📍 Guardar aquí», tocando el mapa o buscando su dirección.'
               : 'Probá otro filtro o limpiá la búsqueda.'}
           </p>
         </div>
@@ -1266,6 +1571,18 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
                       {distM >= 0 && (
                         <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[10px] font-black">
                           {formatearDistancia(distM)}
+                        </span>
+                      )}
+                      {lugar.costo && lugar.costo !== 'desconocido' && (
+                        <span
+                          className="px-2 py-0.5 rounded-lg border text-[10px] font-black"
+                          style={{
+                            borderColor: `${COLOR_COSTO[lugar.costo]}55`,
+                            background: `${COLOR_COSTO[lugar.costo]}22`,
+                            color: COLOR_COSTO[lugar.costo],
+                          }}
+                        >
+                          {ETIQUETA_COSTO[lugar.costo]}
                         </span>
                       )}
                     </div>
@@ -1321,6 +1638,117 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* ═══ FASE BQ: BAÑOS PÚBLICOS CERCA (base OpenStreetMap) ═══ */}
+      {verBanosPublicos && (!filtroCategoria || filtroCategoria === 'bano') && (
+        <div className="p-4 rounded-2xl bg-slate-800 border border-slate-700 shadow-xl space-y-3">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <ToiletIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-black text-white">🚻 Baños públicos cerca</h2>
+                <p className="text-[11px] text-slate-400">
+                  Base OpenStreetMap · {BANOS_PUBLICOS_OSM.length} en el Perú — tocá «Guardar» para tenerlo en tu guía con tu nota
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* chips de tarifa — filtran el mapa Y esta lista */}
+          <div className="flex flex-wrap gap-2">
+            {(['gratis', 'pago', 'clientes', 'desconocido'] as CostoBano[]).map((c) => {
+              const activa = verCosto[c];
+              return (
+                <button
+                  key={c}
+                  onClick={() => alternarCosto(c)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
+                    activa
+                      ? 'text-white border-transparent shadow'
+                      : 'bg-slate-900/60 border-slate-700 text-slate-500 hover:bg-slate-800'
+                  }`}
+                  style={activa ? { backgroundColor: COLOR_COSTO[c] } : undefined}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-white/60"
+                    style={{ backgroundColor: COLOR_COSTO[c], opacity: activa ? 1 : 0.5 }}
+                  />
+                  {ETIQUETA_COSTO[c] === 'Sin dato' ? 'Sin dato de tarifa' : ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* lista de los 8 más cercanos (ordenada por tu GPS) */}
+          {banosCercanos.length === 0 ? (
+            <div className="p-3 rounded-xl border border-dashed border-slate-700 bg-slate-900/40 text-center">
+              <p className="text-xs text-slate-400">
+                Esperando tu GPS 📡 para ordenarte los más cercanos… los puntitos ya se ven en el mapa de arriba.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {banosCercanos.map(({ bano: b, distM }) => (
+                <div
+                  key={`seed-${b.idx}`}
+                  className="p-3 rounded-xl bg-slate-900/50 border border-slate-700 hover:border-slate-600 transition-colors"
+                >
+                  <div className="flex items-start gap-3">
+                    <button
+                      onClick={() => verBanoSeedEnMapa(b)}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 transition-transform active:scale-90"
+                      style={{
+                        backgroundColor: `${COLOR_COSTO[b.costo]}22`,
+                        border: `1.5px solid ${COLOR_COSTO[b.costo]}`,
+                      }}
+                      title="Ver en el mapa"
+                    >
+                      🚻
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-black text-white truncate">{b.nombre || 'Baño público'}</p>
+                        <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[10px] font-black">
+                          {formatearDistancia(distM)}
+                        </span>
+                        <span
+                          className="px-2 py-0.5 rounded-lg border text-[10px] font-black"
+                          style={{
+                            borderColor: `${COLOR_COSTO[b.costo]}55`,
+                            background: `${COLOR_COSTO[b.costo]}22`,
+                            color: COLOR_COSTO[b.costo],
+                          }}
+                        >
+                          {ETIQUETA_COSTO[b.costo]}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Base pública OSM{b.horario ? ` · 🕒 ${b.horario}` : ''} — confirmá al llegar
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <NavegarButton lat={b.lat} lng={b.lng} size="sm" />
+                      <button
+                        onClick={() => guardarBanoPublico(b)}
+                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-[10px] font-black transition-all active:scale-95"
+                        title="Guardar en mi guía"
+                      >
+                        💾 Guardar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="text-[10px] text-slate-500">
+            🗺️ Datos de baños públicos: {ATRIBUCION_OSM} — base de solo lectura; tu guía sigue siendo tuya y privada.
+          </p>
         </div>
       )}
 

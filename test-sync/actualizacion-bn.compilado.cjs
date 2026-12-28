@@ -23,13 +23,14 @@ __export(actualizacion_exports, {
   abrirDescargaApk: () => abrirDescargaApk,
   buscarUltimaVersion: () => buscarUltimaVersion,
   compararVersiones: () => compararVersiones,
+  descargarApkConProgreso: () => descargarApkConProgreso,
   esMasNueva: () => esMasNueva,
   ignorarVersion: () => ignorarVersion,
   versionDesdeTag: () => versionDesdeTag,
   versionIgnorada: () => versionIgnorada
 });
 module.exports = __toCommonJS(actualizacion_exports);
-var VERSION_APP = "0.11.40";
+var VERSION_APP = "0.14.0";
 var REPO_GITHUB = "RiderTrack/ridertrack-v2";
 var CLAVE_IGNORADA = "rt_actualizacion_ignorada";
 var TIMEOUT_MS = 8e3;
@@ -99,12 +100,42 @@ function abrirDescargaApk(url) {
     return false;
   }
 }
+async function descargarApkConProgreso(url, alProgresar, senal) {
+  const r = await fetch(url, { signal: senal });
+  if (!r.ok) throw new Error(`GitHub respondi\xF3 ${r.status} \u2014 prob\xE1 en un rato`);
+  const total = Number(r.headers.get("content-length") || 0) || 0;
+  if (!r.body) {
+    const b = await r.blob();
+    alProgresar({ recibidos: b.size, total: b.size || 0, porcentaje: 100 });
+    return b;
+  }
+  const lector = r.body.getReader();
+  const pedazos = [];
+  let recibidos = 0;
+  alProgresar({ recibidos: 0, total, porcentaje: total ? 0 : 0 });
+  for (; ; ) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    if (value) {
+      pedazos.push(value);
+      recibidos += value.byteLength;
+      alProgresar({
+        recibidos,
+        total: total || recibidos,
+        porcentaje: total ? Math.min(100, Math.round(recibidos / total * 100)) : 0
+      });
+    }
+  }
+  if (!recibidos) throw new Error("La descarga vino vac\xEDa \u2014 revis\xE1 tu internet");
+  return new Blob(pedazos, { type: "application/vnd.android.package-archive" });
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   VERSION_APP,
   abrirDescargaApk,
   buscarUltimaVersion,
   compararVersiones,
+  descargarApkConProgreso,
   esMasNueva,
   ignorarVersion,
   versionDesdeTag,

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// 🧭 TEST FASE SV — v0.12.0 + 🩹 parche v0.13.1 (el pin movido se guarda)
+// 🧭 TEST FASE SV — v0.12.0 + 🩹 parche v0.14.0 (el pin movido se guarda)
 // MODO SUPERVIVENCIA: la guía de ruta personal del rider
 // (baños, comida barata, mecánicos, categorías propias…).
 // Este test cuida el NÚCLEO (supervivenciaCore.ts) y su
@@ -24,6 +24,14 @@ await esbuild.build({
   logLevel: 'silent',
 });
 console.log('✓ supervivenciaCore.ts real compilado');
+
+const OUT_BANOS = path.join(REPO, 'test-sync', 'banos-sv.compilado.cjs');
+await esbuild.build({
+  entryPoints: [path.join(REPO, 'src/data/banosPublicos.ts')],
+  bundle: true, platform: 'node', format: 'cjs', outfile: OUT_BANOS,
+  logLevel: 'silent',
+});
+console.log('✓ banosPublicos.ts real compilado');
 
 // ── globals de navegador (mismo patrón test-fase-bg/bh) ──
 const lsMap = new Map();
@@ -289,15 +297,74 @@ console.log('\n▶ S9 — integración en la app (checks estáticos)');
   ok('Vista: crear y editar guardan el pin final (agregarLugar/editarLugar con lat/lng)',
     /agregarLugar\(datos\)/.test(vista) && /editarLugar\(modalLugar\.lugar\.id, datos\)/.test(vista));
 
+  // 🚻 FASE BQ (v0.14.0): EL MAPA DE BAÑOS PÚBLICOS — base OSM
+  // de solo lectura (1.117 en el Perú), puntitos por tarifa,
+  // baño urgente ampliado y guardar-en-mi-guía desde el popup.
+  console.log('\n▶ FASE BQ — mapa de baños públicos (base OpenStreetMap)');
+  const banos = requireLocal(OUT_BANOS);
+  ok('BQ: base cargada con 1117 baños', banos.BANOS_PUBLICOS_OSM.length === 1117, `→ ${banos.BANOS_PUBLICOS_OSM.length}`);
+  ok('BQ: conteo por tarifa (92 gratis · 118 pago · 130 clientes · 777 sin dato)',
+    banos.CONTEO_COSTO.gratis === 92 && banos.CONTEO_COSTO.pago === 118 &&
+    banos.CONTEO_COSTO.clientes === 130 && banos.CONTEO_COSTO.desconocido === 777);
+  ok('BQ: coordenadas dentro del Perú (bbox válido)',
+    banos.BANOS_PUBLICOS_OSM.every(b => b.lat > -18.5 && b.lat < 0 && b.lng > -81.5 && b.lng < -68));
+  ok('BQ: hay baños en Lima metropolitana',
+    banos.BANOS_PUBLICOS_OSM.filter(b => b.lat <= -11.7 && b.lat >= -12.6 && b.lng >= -77.3 && b.lng <= -76.7).length >= 350);
+  ok('BQ: banoPublicoMasCercano encuentra desde la Plaza Mayor', (() => {
+    const r = banos.banoPublicoMasCercano(-12.0464, -77.0428);
+    return !!r && r.distM > 0 && r.distM < 10000;
+  })());
+  ok('BQ: banoPublicoMasCercano ordena bien (el más cercano gana)', (() => {
+    const cerca = banos.BANOS_PUBLICOS_OSM[0];
+    const r = banos.banoPublicoMasCercano(cerca.lat, cerca.lng);
+    return !!r && r.bano === cerca && r.distM < 50;
+  })());
+  ok('BQ: atribución ODbL de OpenStreetMap presente',
+    banos.ATRIBUCION_OSM.includes('OpenStreetMap') && banos.ATRIBUCION_OSM.includes('ODbL'));
+  ok('Vista BQ: importa la base OSM', vista.includes('BANOS_PUBLICOS_OSM') && vista.includes('banoPublicoMasCercano'));
+  ok('Vista BQ: puntitos circleMarker con color por tarifa',
+    /L\.circleMarker/.test(vista) && /COLOR_COSTO\[b\.costo\]/.test(vista));
+  ok('Vista BQ: chips de tarifa (gratis/pago/clientes/sin dato)',
+    vista.includes('alternarCosto') && vista.includes("'clientes'") && vista.includes('CONTEO_COSTO'));
+  ok('Vista BQ: toggle de baños públicos persiste (localStorage)',
+    vista.includes('CLAVE_BANOS_PUBLICOS') && /localStorage\.setItem\(CLAVE_BANOS_PUBLICOS/.test(vista));
+  ok('Vista BQ: baño urgente mira tu guía Y la base (gana el más cercano)',
+    /const publico = banoPublicoMasCercano\(pos\.lat, pos\.lng\)/.test(vista) && /publico\.distM < mio\.distM/.test(vista));
+  ok('Vista BQ: guardar baño público en mi guía (popup delegado + botón)',
+    vista.includes('data-rt-guardar-seed') && /guardarBanoPublico\(b\)/.test(vista));
+  ok('Vista BQ: sección «Baños públicos cerca» con top 8 por GPS',
+    vista.includes('banosCercanos') && vista.includes('Baños públicos cerca'));
+  ok('Vista BQ: leyenda del mapa con los 4 colores',
+    vista.includes('ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})'));
+  ok('Vista BQ: atribución OSM visible en la vista', vista.includes('ATRIBUCION_OSM'));
+  ok('Vista BQ: selector de tarifa al guardar (modal)',
+    /¿Cuánto cuesta usarlo\?/.test(vista) && /costo === 'desconocido' \? undefined : costo/.test(vista));
+  ok('Vista BQ: popup de tus lugares muestra la tarifa', /Tarifa:/.test(vista));
+  ok('Core BQ: campo costo en LugarSupervivencia (ida y vuelta)', (() => {
+    const acciones = accionesSupervivencia('test-bq');
+    const l = acciones.agregarLugar({ nombre: 'Baño prueba', categoriaId: 'bano', lat: -12.05, lng: -77.04, costo: 'gratis' });
+    const guardado = acciones.obtener().lugares.find(x => x.id === l.id);
+    return guardado && guardado.costo === 'gratis';
+  })());
+  ok('Core BQ: costo «desconocido» NO se guarda (queda limpio)', (() => {
+    const acciones = accionesSupervivencia('test-bq2');
+    const l = acciones.agregarLugar({ nombre: 'X', categoriaId: 'bano', lat: -12.05, lng: -77.04, costo: 'desconocido' });
+    const guardado = acciones.obtener().lugares.find(x => x.id === l.id);
+    return guardado && guardado.costo === undefined;
+  })());
+  ok('BQ: la base es SOLO LECTURA (no se escribe desde la vista)',
+    !/BANOS_PUBLICOS_OSM\.(push|splice|pop|shift)/.test(vista));
+  ok('AjustesView → FASE BQ en el changelog', aj.includes('FASE BQ') && aj.includes('1117'));
+
   // 🔒 PRIVACIDAD (regla de oro de la FASE SV)
   ok('🔒 PRIVACIDAD: la vista NO toca Firestore', !/firestore|getFirestore/.test(vista));
   ok('🔒 PRIVACIDAD: el core NO toca Firestore', !/firestore/.test(readFileSync(OUT_CORE, 'utf8')));
   ok('🔒 PRIVACIDAD: persiste solo en localStorage', /localStorage\.setItem/.test(readFileSync(OUT_CORE, 'utf8')));
 
   // versiones 0.12.0
-  ok('package.json → 0.13.1', pkg.includes('"version": "0.13.1"'));
-  ok('VERSION_APP → 0.13.1', act.includes("VERSION_APP = '0.13.1'"));
-  ok('AjustesView → v0.13.1 + FASE SV en el changelog', aj.includes('v0.13.1') && aj.includes('FASE SV'));
+  ok('package.json → 0.14.0', pkg.includes('"version": "0.14.0"'));
+  ok('VERSION_APP → 0.14.0', act.includes("VERSION_APP = '0.14.0'"));
+  ok('AjustesView → v0.14.0 + FASE SV en el changelog', aj.includes('v0.14.0') && aj.includes('FASE SV'));
   ok('README: módulo Supervivencia en la tabla', /Supervivencia/.test(readme));
 }
 

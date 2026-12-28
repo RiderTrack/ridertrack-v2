@@ -21,6 +21,10 @@ import { useEffect, useState } from 'react';
 
 // ── Modelo ────────────────────────────────────────────────
 
+/** ¿Cuánto cuesta usar el lugar? (FASE BQ v0.14.0 — para
+ *  baños: gratis/pago/clientes; aplicá a lo que quieras) */
+export type CostoLugar = 'gratis' | 'pago' | 'clientes' | 'desconocido';
+
 /** Un lugar que te salva la ruta (baño, menú, taller…) */
 export interface LugarSupervivencia {
   id: string;
@@ -38,6 +42,8 @@ export interface LugarSupervivencia {
   horario?: string;
   /** Distrito detectado (geocodificación inversa, si hubo red) */
   distrito?: string;
+  /** ¿Cuánto cuesta usarlo? (v0.14.0 — 🟢 gratis · 🔴 pago · 🟠 clientes) */
+  costo?: CostoLugar;
   creadoEn: number;
   actualizadoEn: number;
 }
@@ -144,7 +150,7 @@ export function accionesSupervivencia(uid?: string | null) {
   /** Guardar un lugar nuevo (lat/lng ya resueltos) */
   const agregarLugar = (
     datos: Pick<LugarSupervivencia, 'nombre' | 'categoriaId' | 'lat' | 'lng'> &
-      Partial<Pick<LugarSupervivencia, 'nota' | 'precio' | 'calificacion' | 'horario' | 'distrito'>>
+      Partial<Pick<LugarSupervivencia, 'nota' | 'precio' | 'calificacion' | 'horario' | 'distrito' | 'costo'>>
   ): LugarSupervivencia => {
     const e = obtener();
     const ahora = Date.now();
@@ -159,6 +165,7 @@ export function accionesSupervivencia(uid?: string | null) {
       calificacion: Math.min(5, Math.max(0, Math.round(datos.calificacion || 0))),
       horario: (datos.horario || '').trim() || undefined,
       distrito: (datos.distrito || '').trim() || undefined,
+      costo: datos.costo && datos.costo !== 'desconocido' ? datos.costo : undefined,
       creadoEn: ahora,
       actualizadoEn: ahora,
     };
