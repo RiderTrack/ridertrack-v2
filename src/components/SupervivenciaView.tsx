@@ -133,6 +133,49 @@ const ETIQUETA_COSTO: Record<CostoBano | CostoLugar, string> = {
   desconocido: 'Sin dato',
 };
 
+/** Color clarito para el BRILLO de la burbujita (arriba-izquierda) */
+const COLOR_COSTO_CLARO: Record<CostoBano, string> = {
+  gratis: '#86efac', // 🟢 brillo verde claro
+  pago: '#fca5a5', // 🔴 brillo rojo claro
+  clientes: '#fcd34d', // 🟠 brillo naranja claro
+  desconocido: '#cbd5e1', // ⚪ brillo gris claro
+};
+
+/**
+ * 🫧 (v0.14.2) Burbujita estilo Flush para cada baño público del
+ * mapa: degradado radial con brillo arriba-izquierda, anillo
+ * blanco y sombrita de «flotando». Con `conIcono` (zoom cerca)
+ * lleva el 🚻 adentro; alejado baja a un puntito liviano para
+ * que el mapa siga volando con los 1.117 baños en pantalla.
+ */
+const iconoBurbujaBano = (costo: CostoBano, conIcono: boolean): L.DivIcon => {
+  const color = COLOR_COSTO[costo];
+  if (!conIcono) {
+    return L.divIcon({
+      className: '',
+      html: `<div style="width:12px;height:12px;border-radius:50%;background:${color};border:1.5px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.45)"></div>`,
+      iconSize: [12, 12],
+      iconAnchor: [6, 6],
+      popupAnchor: [0, -8],
+    });
+  }
+  const tam = 30;
+  return L.divIcon({
+    className: '',
+    html:
+      `<div style="position:relative;width:${tam}px;height:${tam}px;border-radius:50%;` +
+      `background:radial-gradient(circle at 32% 26%, ${COLOR_COSTO_CLARO[costo]} 0%, ${color} 58%);` +
+      `border:2.5px solid #fff;box-shadow:0 3px 9px rgba(15,23,42,.45), inset 0 -3px 5px rgba(0,0,0,.16);` +
+      `display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;user-select:none">` +
+      `<span style="position:absolute;top:3.5px;left:5.5px;width:7px;height:4.5px;border-radius:50%;` +
+      `background:rgba(255,255,255,.8);transform:rotate(-24deg);filter:blur(.4px)"></span>` +
+      `<span style="position:relative">🚻</span></div>`,
+    iconSize: [tam, tam],
+    iconAnchor: [tam / 2, tam / 2],
+    popupAnchor: [0, -(tam / 2 + 6)],
+  });
+};
+
 /** Clave del toggle «ver baños públicos» (preferencia local, no sensible) */
 const CLAVE_BANOS_PUBLICOS = 'rt_sv_banos_publicos_v1';
 
@@ -714,6 +757,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     desconocido: true,
   });
   const alternarCosto = (c: CostoBano) => setVerCosto((v) => ({ ...v, [c]: !v[c] }));
+  /** 🫧 v0.14.2: zoom cerca (≥14) = burbujita con 🚻 · lejos = puntito liviano */
+  const [modoBurbuja, setModoBurbuja] = useState(false);
 
   // ── Mapa Leaflet ─────────────────────────────────────────
   const [estilo, setEstilo] = useState<EstiloMapa>(() => getEstiloMapa());
@@ -725,8 +770,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const miPosMarkerRef = useRef<L.Marker | null>(null);
   const claveVistaRef = useRef('');
   const markerRefs = useRef<Record<string, L.Marker>>({});
-  /** refs de los puntitos públicos (para abrir su popup desde la lista) */
-  const banosMarkerRefs = useRef<Record<number, L.CircleMarker>>({});
+  /** refs de las burbujitas públicas (para abrir su popup desde la lista) */
+  const banosMarkerRefs = useRef<Record<number, L.Marker>>({});
 
   // ── Import (input file oculto) ───────────────────────────
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -804,7 +849,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
     tileRef.current.addTo(map);
     lugaresLayerRef.current = L.layerGroup().addTo(map);
-    banosSeedLayerRef.current = L.layerGroup().addTo(map); // FASE BQ: puntitos de baños públicos
+    banosSeedLayerRef.current = L.layerGroup().addTo(map); // FASE BQ: burbujitas de baños públicos
     mapRef.current = map;
     return () => {
       map.remove();
@@ -835,6 +880,21 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       (l as unknown as { bringToBack?: () => void }).bringToBack?.()
     );
   }, [estilo]);
+
+  // ── 🫧 (v0.14.2) Zoom adaptativo: cerca = burbujita, lejos = puntito ──
+  // Los baños solo se reconstruyen al CRUZAR el umbral (zoomend),
+  // no en cada tic del zoom — así el mapa sigue fluido.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const alZoom = () => setModoBurbuja(map.getZoom() >= 14);
+    alZoom();
+    map.addEventListener('zoomend', alZoom);
+    return () => {
+      map.removeEventListener('zoomend', alZoom);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── El mapa sigue al TEMA de la app (mismo patrón) ──────
   useEffect(() => {
@@ -915,8 +975,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lugaresOrdenados, miPosicion, filtroCategoria]);
 
-  // ── FASE BQ (v0.14.0): puntitos de BAÑOS PÚBLICOS en el mapa ──
-  // La base OSM es solo lectura: puntitos de color según tarifa
+  // ── FASE BQ (v0.14.0): burbujitas de BAÑOS PÚBLICOS en el mapa ──
+  // La base OSM es solo lectura: burbujitas de color según tarifa
   // (🟢 gratis · 🔴 con pago · 🟠 clientes · ⚪ sin dato), con popup
   // para navegar o guardar en TU guía. No depende de la lista
   // del usuario ni de fitBounds: siempre a la vista.
@@ -929,15 +989,13 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     const prefNav = getAppNavegacion();
     for (const b of BANOS_PUBLICOS_OSM) {
       if (!verCosto[b.costo]) continue;
-      const m = L.circleMarker([b.lat, b.lng], {
-        radius: 6,
-        color: '#ffffff',
-        weight: 1.5,
-        fillColor: COLOR_COSTO[b.costo],
-        fillOpacity: 0.95,
+      const m = L.marker([b.lat, b.lng], {
+        icon: iconoBurbujaBano(b.costo, modoBurbuja),
+        zIndexOffset: -400, // debajo de TUS lugares y de tu posición
+        keyboard: false, // 1.117 burbujas: que no roben el foco del teclado
       }).bindTooltip(
         `🚻 ${b.nombre || 'Baño público'} · ${ETIQUETA_COSTO[b.costo]}`,
-        { className: 'rtmap-tooltip', direction: 'top', offset: [0, -8] }
+        { className: 'rtmap-tooltip', direction: 'top', offset: [0, modoBurbuja ? -17 : -9] }
       );
 
       const btnGoogle = `<a href="${urlNavegacionGoogle(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#2563eb;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🛵 Google</a>`;
@@ -961,10 +1019,10 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       m.addTo(layer);
     }
     // NOTA: sin depender de miPosicion a propósito — así NO se
-    // reconstruyen los 1.117 puntitos con cada tic del GPS (la
+    // reconstruyen las 1.117 burbujitas con cada tic del GPS (la
     // distancia vive en la lista y en la tarjeta de urgente).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verBanosPublicos, verCosto]);
+  }, [verBanosPublicos, verCosto, modoBurbuja]);
 
   // ── Guardar baño público desde el popup (clicks delegados) ──
   // El botón vive en el HTML del popup de Leaflet — un solo
@@ -1519,8 +1577,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
                   .map((c) => (
                     <span key={c} className="flex items-center gap-1.5">
                       <span
-                        className="w-2.5 h-2.5 rounded-full border border-white/60"
-                        style={{ backgroundColor: COLOR_COSTO[c] }}
+                        className="w-3.5 h-3.5 rounded-full border-2 border-white/80 shadow-sm"
+                        style={{ background: `radial-gradient(circle at 32% 26%, ${COLOR_COSTO_CLARO[c]} 0%, ${COLOR_COSTO[c]} 60%)` }}
                       />
                       {ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})
                     </span>
@@ -1540,7 +1598,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           </p>
           <p className="text-xs text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
             {estado.lugares.length === 0
-              ? 'Mirá los puntitos 🚻 del mapa: son baños públicos de la base — tocá uno y «Guardar en mi guía». O guardá tu primer lugar con «📍 Guardar aquí», tocando el mapa o buscando su dirección.'
+              ? 'Mirá las burbujitas 🚻 del mapa: son baños públicos de la base — tocá una y «Guardar en mi guía». O guardá tu primer lugar con «📍 Guardar aquí», tocando el mapa o buscando su dirección.'
               : 'Probá otro filtro o limpiá la búsqueda.'}
           </p>
         </div>
