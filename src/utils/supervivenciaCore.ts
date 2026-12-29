@@ -44,6 +44,9 @@ export interface LugarSupervivencia {
   distrito?: string;
   /** ¿Cuánto cuesta usarlo? (v0.14.0 — 🟢 gratis · 🔴 pago · 🟠 clientes) */
   costo?: CostoLugar;
+  /** ♿ ¿Se puede entrar con silla/andadera? (v0.15.0 — solo lo
+   *  que VOS marcaste al guardar/editar; undefined = sin dato) */
+  accesible?: boolean;
   creadoEn: number;
   actualizadoEn: number;
 }
@@ -150,7 +153,7 @@ export function accionesSupervivencia(uid?: string | null) {
   /** Guardar un lugar nuevo (lat/lng ya resueltos) */
   const agregarLugar = (
     datos: Pick<LugarSupervivencia, 'nombre' | 'categoriaId' | 'lat' | 'lng'> &
-      Partial<Pick<LugarSupervivencia, 'nota' | 'precio' | 'calificacion' | 'horario' | 'distrito' | 'costo'>>
+      Partial<Pick<LugarSupervivencia, 'nota' | 'precio' | 'calificacion' | 'horario' | 'distrito' | 'costo' | 'accesible'>>
   ): LugarSupervivencia => {
     const e = obtener();
     const ahora = Date.now();
@@ -166,6 +169,7 @@ export function accionesSupervivencia(uid?: string | null) {
       horario: (datos.horario || '').trim() || undefined,
       distrito: (datos.distrito || '').trim() || undefined,
       costo: datos.costo && datos.costo !== 'desconocido' ? datos.costo : undefined,
+      accesible: typeof datos.accesible === 'boolean' ? datos.accesible : undefined,
       creadoEn: ahora,
       actualizadoEn: ahora,
     };

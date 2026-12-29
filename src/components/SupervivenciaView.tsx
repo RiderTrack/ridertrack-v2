@@ -1,33 +1,38 @@
 // ═══════════════════════════════════════════════════════════
-// 🧭 MODO SUPERVIVENCIA RIDER — FASE SV (v0.12.0)
+// 🧭 MODO SUPERVIVENCIA RIDER — REDISEÑO PANTALLA COMPLETA (v0.15.0)
 // ───────────────────────────────────────────────────────────
-// TU GUÍA PERSONAL DE RUTA: los lugares que te salvan el día
-// recorriendo Lima — baños, comida barata, mecánicos, llanterías,
-// descanso con sombra y las categorías que quieras agregar.
+// Tu guía de ruta, ahora estilo apps de mapas (diseño del rider):
 //
-//   • Mapa en vivo (Leaflet, mismo motor del respaldo sin
-//     Google) con un pin por categoría (emoji + color) y tu
-//     posición GPS. Tocás el mapa → guardás un lugar ahí.
-//   • 🚻 BAÑO URGENTE: el baño guardado MÁS CERCANO + Cómo llegar.
-//   • Lista que funciona SIN INTERNET: distancias reales
-//     (Haversine contra tu GPS), orden por cercanía, filtros por
-//     categoría y búsqueda.
-//   • Cada lugar con calificación ★, precio (S/), horario, nota
-//     y distrito (detectado solo).
-//   • Categorías propias (nombre + emoji + color).
-//   • Respaldo: exportar/importar JSON.
+//   • PANTALLA COMPLETA: el mapa Leaflet ocupa TODO (antes era
+//     una ventanita modal con scroll). Se sale con la flechita.
+//   • Los baños se LEEN solos: etiquetas con su tarifa —
+//     «Gratis» (verde) · «De pago» (negro) · «Clientes» (naranja)
+//     · «WC» (sin dato) — píldoras blancas flotando en el mapa.
+//   • PANEL INFERIOR que sube y baja con el dedo: buscador,
+//     botón «+» (guardar donde estás), ajustes (⚙) y chips de
+//     filtro: Todos · Gratis · Con pago · Clientes · Sin dato
+//     + TUS categorías (conservadas).
+//   • Lista por CERCANÍA: nombre, dirección (si la hay), distan-
+//     cia, tarifa y accesibilidad — si falta un dato NO se
+//     inventa. Sin GPS ordena por el centro del mapa.
+//   • Se conserva TODO lo de antes: guardar un lugar tocando el
+//     mapa, 🚻 Baño urgente (tu guía + base pública), lista SIN
+//     INTERNET, categorías propias, respaldo y privacidad total.
+//
+// ⚡ Rendimiento (v0.14.3 + tope nuevo): solo se dibujan los
+//   baños DENTRO de la vista (+35% de margen) y con un TOPE de
+//   etiquetas — aunque la base crezca, el mapa sigue volando.
 //
 // PRIVACIDAD: TODO vive solo en este teléfono (localStorage
 // `rt_supervivencia_{uid}`) — nada sube a Firestore ni sale del
-// dispositivo. Mismo patrón de siempre: evento
-// 'rt-supervivencia-cambio' sincroniza todas las vistas.
+// dispositivo. Evento 'rt-supervivencia-cambio' sincroniza vistas.
 // ═══════════════════════════════════════════════════════════
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  MapPin,
+  ChevronLeft,
   Crosshair,
   Loader2,
   RefreshCw,
@@ -38,11 +43,11 @@ import {
   Download,
   Upload,
   Tag as TagIcon,
-  Star,
   Search as SearchIcon,
   X,
-  ArrowUpDown,
+  Settings as SettingsIcon,
   Toilet as ToiletIcon,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   Coordenadas,
@@ -83,12 +88,19 @@ import {
 interface SupervivenciaViewProps {
   uid?: string | null;
   onShowToast?: (title: string, desc?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  /** (v0.15.0) cerrar la pantalla completa — lo llama la flechita o la tecla Esc */
+  onClose?: () => void;
 }
 
 /** Resultado de «🚻 Baño urgente»: tu baño guardado o uno
  *  público de la base OSM — el más cercano de los dos gana. */
 type Urgente =
   | { tipo: 'mio'; ld: LugarConDistancia }
+  | { tipo: 'publico'; bano: BanoPublicoOSM; distM: number };
+
+/** Una fila de la lista por cercanía: tuyo o de la base pública */
+type FilaLista =
+  | { tipo: 'mio'; ld: LugarConDistancia; distM: number }
   | { tipo: 'publico'; bano: BanoPublicoOSM; distM: number };
 
 type ToastFn = NonNullable<SupervivenciaViewProps['onShowToast']>;
@@ -115,17 +127,29 @@ const EMOJIS_SUGERIDOS = [
   '🧰', '🧽', '🧺', '🍖', '🍜', '🍚', '🥤', '🍺', '🎵', '⚽',
 ];
 
-// ── FASE BQ (v0.14.0): la tarifa del baño, estilo Flush ──
+// ── v0.15.0: el lenguaje visual del diseño del rider ───────
 
-/** Color del puntito en el mapa según la tarifa */
-const COLOR_COSTO: Record<CostoBano | CostoLugar, string> = {
-  gratis: '#22c55e', // 🟢 verde — entra gratis
-  pago: '#ef4444', // 🔴 rojo — se paga
-  clientes: '#f59e0b', // 🟠 naranja — clientes de un local
-  desconocido: '#94a3b8', // ⚪ gris — sin dato
+/** Color del TEXTO de la etiqueta según la tarifa (diseño):
+ *  verde gratis · negro de pago · naranja clientes · negro WC */
+const COLOR_PIN: Record<CostoBano, string> = {
+  gratis: '#1b7a2f',
+  pago: '#1d1d1f',
+  clientes: '#a35200',
+  desconocido: '#1d1d1f',
 };
 
-/** Chip corto de tarifa */
+/** Lo que dice la etiqueta del baño en el mapa (diseño) */
+const TEXTO_PIN: Record<CostoBano, string> = {
+  gratis: 'Gratis',
+  pago: 'De pago',
+  clientes: 'Clientes',
+  desconocido: 'WC',
+};
+
+/** Color del cuadrito-gris de los baños sin dato (tile de lista) */
+const COLOR_TILE_SIN_DATO = '#64748b';
+
+/** Etiqueta corta de tarifa (lista / popups / ajustes) */
 const ETIQUETA_COSTO: Record<CostoBano | CostoLugar, string> = {
   gratis: 'Gratis',
   pago: 'Con pago',
@@ -133,67 +157,76 @@ const ETIQUETA_COSTO: Record<CostoBano | CostoLugar, string> = {
   desconocido: 'Sin dato',
 };
 
-/** Color clarito para el BRILLO de la burbujita (arriba-izquierda) */
-const COLOR_COSTO_CLARO: Record<CostoBano, string> = {
-  gratis: '#86efac', // 🟢 brillo verde claro
-  pago: '#fca5a5', // 🔴 brillo rojo claro
-  clientes: '#fcd34d', // 🟠 brillo naranja claro
-  desconocido: '#cbd5e1', // ⚪ brillo gris claro
-};
+/** El teal del diseño — chip activo y botón Baño urgente */
+const TEAL = '#0d7a6e';
+
+/** Grises del diseño */
+const GRIS_TXT = '#53595f';
+const BORDE_CHIP = '#c9ced3';
+const LINEA_FILA = '#dde1e4';
+const SUAVE = '#eef0f2';
+
+/** ⚡ Tope de baños dibujados a la vez (v0.15.0): etiquetas y
+ *  puntitos — las más cercanas al centro de la vista ganan. */
+const MAX_ETIQUETAS = 160;
+const MAX_PUNTITOS = 260;
+
+/** Alturas del panel inferior: asomado / media / casi todo */
+type Snap = 'peek' | 'medio' | 'full';
+const ALTO_PEEK = 272;
+const altoMedio = () => Math.round(window.innerHeight * 0.45);
+const altoFull = () => Math.round(window.innerHeight * 0.88);
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 /**
- * 🫧 (v0.14.2) Burbujita estilo Flush para cada baño público del
- * mapa: degradado radial con brillo arriba-izquierda, anillo
- * blanco y sombrita de «flotando». Con `conIcono` (zoom cerca)
- * lleva el 🚻 adentro; alejado baja a un puntito liviano para
- * que el mapa siga volando con los 1.117 baños en pantalla.
+ * 🗺️ (v0.15.0) El pin del baño según el diseño: una PÍLDORA
+ * BLANCA con la tarifa escrita adentro («Gratis» verde, «De
+ * pago» negro, «Clientes» naranja, «WC» sin dato). Alejando el
+ * zoom (menos de 14) baja a un puntito liviano — con 1.117
+ * baños el mapa no se puede frenar.
  */
-const iconoBurbujaBano = (costo: CostoBano, conIcono: boolean): L.DivIcon => {
-  const color = COLOR_COSTO[costo];
-  if (!conIcono) {
+const iconoPinBano = (costo: CostoBano, conEtiqueta: boolean): L.DivIcon => {
+  if (!conEtiqueta) {
     return L.divIcon({
       className: '',
-      html: `<div style="width:12px;height:12px;border-radius:50%;background:${color};border:1.5px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.45)"></div>`,
+      html: `<div style="width:12px;height:12px;border-radius:50%;background:${COLOR_PIN[costo]};border:1.5px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.45)"></div>`,
       iconSize: [12, 12],
       iconAnchor: [6, 6],
       popupAnchor: [0, -8],
     });
   }
-  const tam = 30;
+  const texto = TEXTO_PIN[costo];
+  const ancho = Math.round(26 + texto.length * 8.4);
   return L.divIcon({
     className: '',
     html:
-      `<div style="position:relative;width:${tam}px;height:${tam}px;border-radius:50%;` +
-      `background:radial-gradient(circle at 32% 26%, ${COLOR_COSTO_CLARO[costo]} 0%, ${color} 58%);` +
-      `border:2.5px solid #fff;box-shadow:0 3px 9px rgba(15,23,42,.45), inset 0 -3px 5px rgba(0,0,0,.16);` +
-      `display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;user-select:none">` +
-      `<span style="position:absolute;top:3.5px;left:5.5px;width:7px;height:4.5px;border-radius:50%;` +
-      `background:rgba(255,255,255,.8);transform:rotate(-24deg);filter:blur(.4px)"></span>` +
-      `<span style="position:relative">🚻</span></div>`,
-    iconSize: [tam, tam],
-    iconAnchor: [tam / 2, tam / 2],
-    popupAnchor: [0, -(tam / 2 + 6)],
+      `<div style="box-sizing:border-box;width:${ancho}px;height:30px;display:flex;align-items:center;justify-content:center;">` +
+      `<span style="white-space:nowrap;background:#fff;border-radius:15px;padding:6px 13px;font-weight:700;` +
+      `font-size:13.5px;line-height:1;color:${COLOR_PIN[costo]};box-shadow:0 2px 6px rgba(15,23,42,.38);` +
+      `user-select:none">${texto}</span></div>`,
+    iconSize: [ancho, 30],
+    iconAnchor: [ancho / 2, 15],
+    popupAnchor: [0, -17],
   });
 };
 
 /**
- * ⚡ (v0.14.3) Una burbujita de baño público LISTA para el mapa:
- * icono + tooltip + popup con Google/Waze y «Guardar en mi guía».
- * Se crea SOLO cuando el baño entra en la vista (culling) — ya
- * no se crean las 1.117 de una sola vez.
+ * 🗺️ (v0.15.0) Un baño público LISTO para el mapa: etiqueta-pin
+ * + tooltip + popup con Google/Waze y «Guardar en mi guía».
+ * Se crea SOLO cuando el baño entra en la vista (culling v0.14.3).
  */
 const crearMarkerBano = (
   b: BanoPublicoOSM,
-  conBurbuja: boolean,
+  conEtiqueta: boolean,
   prefNav: ReturnType<typeof getAppNavegacion>
 ): L.Marker => {
   const m = L.marker([b.lat, b.lng], {
-    icon: iconoBurbujaBano(b.costo, conBurbuja),
+    icon: iconoPinBano(b.costo, conEtiqueta),
     zIndexOffset: -400, // debajo de TUS lugares y de tu posición
-    keyboard: false, // 1.117 burbujas: que no roben el foco del teclado
+    keyboard: false, // 1.117 baños: que no roben el foco del teclado
   }).bindTooltip(
     `🚻 ${b.nombre || 'Baño público'} · ${ETIQUETA_COSTO[b.costo]}`,
-    { className: 'rtmap-tooltip', direction: 'top', offset: [0, conBurbuja ? -17 : -9] }
+    { className: 'rtsv-tooltip', direction: 'top', offset: [0, conEtiqueta ? -20 : -10] }
   );
 
   const btnGoogle = `<a href="${urlNavegacionGoogle(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#2563eb;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🛵 Google</a>`;
@@ -202,17 +235,17 @@ const crearMarkerBano = (
 
   const popup =
     `<div style="min-width:200px">` +
-    `<div style="font-weight:800;font-size:13px;margin-bottom:2px">🚻 ${esc(b.nombre || 'Baño público')}</div>` +
-    `<div style="opacity:0.8;font-size:11px;margin-bottom:6px">` +
-    `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[b.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>` +
+    `<div style="font-weight:800;font-size:13px;margin-bottom:2px;color:#1d1d1f">🚻 ${esc(b.nombre || 'Baño público')}</div>` +
+    `<div style="opacity:.75;font-size:11px;margin-bottom:6px;color:${GRIS_TXT}">` +
+    `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_PIN[b.costo]};border:1px solid #dde1e4;margin-right:4px;vertical-align:middle"></span>` +
     `${ETIQUETA_COSTO[b.costo]}${b.horario ? ` · 🕒 ${esc(b.horario)}` : ''}` +
     `</div>` +
-    `<div style="opacity:0.7;font-size:11px;margin-bottom:6px">Baño de la base pública — confirmá al llegar 📍</div>` +
+    `<div style="opacity:.7;font-size:11px;margin-bottom:6px;color:${GRIS_TXT}">Baño de la base pública — confirmá al llegar 📍</div>` +
     `<div style="display:flex;flex-wrap:wrap;gap:6px">${navLinks}</div>` +
-    `<button data-rt-guardar-seed="${b.idx}" style="margin-top:8px;width:100%;background:#059669;color:#fff;border:none;padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer">💾 Guardar en mi guía (le ponés tu nota)</button>` +
-    `<div style="opacity:0.45;font-size:8.5px;margin-top:7px">${ATRIBUCION_OSM}</div>` +
+    `<button data-rt-guardar-seed="${b.idx}" style="margin-top:8px;width:100%;background:${TEAL};color:#fff;border:none;padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer">💾 Guardar en mi guía (le ponés tu nota)</button>` +
+    `<div style="opacity:.45;font-size:8.5px;margin-top:7px;color:${GRIS_TXT}">${ATRIBUCION_OSM}</div>` +
     `</div>`;
-  m.bindPopup(popup, { className: 'rtmap-popup', closeButton: true });
+  m.bindPopup(popup, { className: 'rtsv-popup', closeButton: true });
   return m;
 };
 
@@ -237,7 +270,7 @@ interface ModalLugarProps {
   miPosicion: Coordenadas | null;
   onClose: () => void;
   onGuardar: (l: {
-    /** pin FINAL del modal — el que se movió si buscaste la dirección (🩹 28-dic: antes se guardaba el de apertura) */
+    /** pin FINAL del modal — el que se movió si buscaste la dirección (🩹 28-dic) */
     lat: number;
     lng: number;
     nombre: string;
@@ -248,6 +281,8 @@ interface ModalLugarProps {
     horario: string;
     distrito?: string;
     costo?: CostoLugar;
+    /** ♿ (v0.15.0) accesibilidad marcada por vos — undefined = sin dato */
+    accesible?: boolean;
   }) => void;
   onShowToast?: ToastFn;
 }
@@ -268,19 +303,17 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
   const [horario, setHorario] = useState(datos.lugar?.horario || '');
   const [calificacion, setCalificacion] = useState(datos.lugar?.calificacion || 0);
   const [distrito, setDistrito] = useState(datos.lugar?.distrito || '');
-  // 🚻 FASE BQ: tarifa del lugar (gratis / con pago / para clientes)
+  // 🚻 tarifa del lugar (gratis / con pago / para clientes)
   const [costo, setCosto] = useState<CostoLugar>(datos.lugar?.costo || 'desconocido');
+  // ♿ (v0.15.0) accesibilidad — null = sin dato (no se inventa)
+  const [accesible, setAccesible] = useState<boolean | null>(datos.lugar?.accesible ?? null);
 
   // ── pin ACTUAL del modal (se mueve buscando la dirección o con
   //    «Mi ubicación GPS»). 🩹 ARREGLO 28-dic: antes este pin movido
-  //    se PERDÍA al guardar — el lugar quedaba en la posición de
-  //    apertura (la del GPS) aunque buscaras la dirección real.
-  //    Ahora el pin final es el que se guarda. ──
+  //    se PERDÍA al guardar — el pin final es el que se guarda. ──
   const [coords, setCoords] = useState({ lat: datos.lat, lng: datos.lng });
 
-  // ── dirección legible del pin (inversa, no bloquea). Sigue al
-  //    pin: si lo movés, cambia la dirección. La dirección que
-  //    ELEGISTE al buscar gana — el GPS ya no la pisa. ──
+  // ── dirección legible del pin (inversa, no bloquea) ──
   const [dirResuelta, setDirResuelta] = useState<string>('');
   const [dirConocida, setDirConocida] = useState<string | null>(null);
   useEffect(() => {
@@ -333,7 +366,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
     const d = await resolverDireccionElegida(s);
     if (d) {
       setCoords({ lat: d.lat, lng: d.lng });
-      setDirConocida(d.direccion); // 🩹 la dirección que elegiste se queda — el GPS no la pisa
+      setDirConocida(d.direccion); // 🩹 la dirección que elegiste se queda
       if (d.distrito) setDistrito(d.distrito);
       setBusquedaDir('');
       setSugerencias([]);
@@ -346,7 +379,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
   const usarMiUbicacion = () => {
     if (miPosicion) {
       setCoords({ lat: miPosicion.lat, lng: miPosicion.lng });
-      setDirConocida(null); // vuelve a resolver la dirección del punto GPS
+      setDirConocida(null);
       onShowToast?.('📍 Usando tu ubicación GPS', 'Moví el pin a donde estás', 'success');
       return;
     }
@@ -360,7 +393,6 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
     }
     const precioNum = parseFloat(precio.replace(',', '.'));
     onGuardar({
-      // 🩹 el pin FINAL (buscado o GPS), no la posición de apertura
       lat: coords.lat,
       lng: coords.lng,
       nombre: nombre.trim(),
@@ -371,6 +403,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
       horario: horario.trim(),
       distrito: distrito.trim() || undefined,
       costo: costo === 'desconocido' ? undefined : costo,
+      accesible: accesible === null ? undefined : accesible,
     });
   };
 
@@ -512,7 +545,7 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
         </div>
       </div>
 
-      {/* 🚻 FASE BQ: ¿cuánto cuesta? — chips de tarifa */}
+      {/* 🚻 ¿cuánto cuesta? — chips de tarifa */}
       <div>
         <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5 block">
           ¿Cuánto cuesta usarlo? (baños y más)
@@ -529,13 +562,42 @@ const ModalLugar: React.FC<ModalLugarProps> = ({
                     ? 'text-white border-transparent shadow-lg'
                     : 'bg-slate-900/60 border-slate-700 text-slate-300 hover:bg-slate-800'
                 }`}
-                style={activa ? { backgroundColor: COLOR_COSTO[c] } : undefined}
+                style={activa ? { backgroundColor: COLOR_PIN[c] } : undefined}
               >
                 <span
                   className="w-2.5 h-2.5 rounded-full border border-white/60"
-                  style={{ backgroundColor: COLOR_COSTO[c], opacity: activa ? 1 : 0.6 }}
+                  style={{ backgroundColor: COLOR_PIN[c], opacity: activa ? 1 : 0.6 }}
                 />
                 {ETIQUETA_COSTO[c]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ♿ (v0.15.0) Accesibilidad — solo lo que VOS sabés */}
+      <div>
+        <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5 block">
+          ♿ Accesibilidad (solo si lo sabés — no se inventa)
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {([
+            { v: true, label: '♿ Accesible' },
+            { v: false, label: 'No accesible' },
+            { v: null, label: 'Sin dato' },
+          ] as { v: boolean | null; label: string }[]).map((o) => {
+            const activa = accesible === o.v;
+            return (
+              <button
+                key={o.label}
+                onClick={() => setAccesible(o.v)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
+                  activa
+                    ? 'text-white border-transparent shadow-lg bg-emerald-600'
+                    : 'bg-slate-900/60 border-slate-700 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {o.label}
               </button>
             );
           })}
@@ -740,10 +802,10 @@ const ModalCategorias: React.FC<ModalCategoriasProps> = ({
 };
 
 // ═══════════════════════════════════════════════════════════
-// VISTA PRINCIPAL
+// VISTA PRINCIPAL — PANTALLA COMPLETA (v0.15.0)
 // ═══════════════════════════════════════════════════════════
 
-export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onShowToast }) => {
+export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onShowToast, onClose }) => {
   const {
     estado,
     categoriaPorId,
@@ -755,10 +817,12 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     masCercanoPorCategoria,
   } = useSupervivencia(uid);
 
-  // ── Filtros / orden / búsqueda ───────────────────────────
+  // ── Filtros (chips del panel) ───────────────────────────
+  /** chip de tarifa activo (null = Todos) */
+  const [filtroCosto, setFiltroCosto] = useState<CostoBano | null>(null);
+  /** chip de categoría activo (null = ninguno) */
   const [filtroCategoria, setFiltroCategoria] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
-  const [orden, setOrden] = useState<'cercania' | 'nombre' | 'reciente'>('cercania');
 
   // ── GPS en vivo (para distancias + mapa + «guardar aquí») ─
   const [miPosicion, setMiPosicion] = useState<Coordenadas | null>(null);
@@ -773,8 +837,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   // ── Baño urgente ─────────────────────────────────────────
   const [urgente, setUrgente] = useState<Urgente | null>(null);
 
-  // ── FASE BQ: base de baños públicos (OSM) ──────────────
-  /** ver/ocultar los puntitos de la base en el mapa y la lista */
+  // ── Baños públicos: ver/ocultar la base (preferencia local) ──
   const [verBanosPublicos, setVerBanosPublicos] = useState<boolean>(() => {
     try {
       return localStorage.getItem(CLAVE_BANOS_PUBLICOS) !== 'off';
@@ -789,20 +852,18 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       /* sin storage — solo no persiste */
     }
   }, [verBanosPublicos]);
-  /** chips de tarifa: qué puntitos mostrar (verde/rojo/naranja/gris) */
-  const [verCosto, setVerCosto] = useState<Record<CostoBano, boolean>>({
-    gratis: true,
-    pago: true,
-    clientes: true,
-    desconocido: true,
-  });
-  const alternarCosto = (c: CostoBano) => setVerCosto((v) => ({ ...v, [c]: !v[c] }));
-  /** 🫧 v0.14.2: zoom cerca (≥14) = burbujita con 🚻 · lejos = puntito liviano */
-  const [modoBurbuja, setModoBurbuja] = useState(false);
+
+  /** zoom cerca (≥14) = etiqueta «Gratis/De pago/…» · lejos = puntito */
+  const [modoEtiqueta, setModoEtiqueta] = useState(false);
+
+  /** centro del mapa (para ordenar por cercanía sin GPS) */
+  const [centroMapa, setCentroMapa] = useState<Coordenadas | null>(null);
 
   // ── Mapa Leaflet ─────────────────────────────────────────
   const [estilo, setEstilo] = useState<EstiloMapa>(() => getEstiloMapa());
+  const contRef = useRef<HTMLDivElement>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
+  const hojaRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.LayerGroup | null>(null);
   const lugaresLayerRef = useRef<L.LayerGroup | null>(null);
@@ -810,58 +871,95 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const miPosMarkerRef = useRef<L.Marker | null>(null);
   const claveVistaRef = useRef('');
   const markerRefs = useRef<Record<string, L.Marker>>({});
-  /** refs de las burbujitas públicas (para abrir su popup desde la lista) */
+  /** refs de los pines de baños públicos (para abrir su popup) */
   const banosMarkerRefs = useRef<Record<number, L.Marker>>({});
-  /** ⚡ v0.14.3: culling — refresca las burbujitas visibles al
-   * terminar cada movimiento del mapa (lo llama el moveend) */
+  /** ⚡ culling — refresca los pines visibles al terminar cada movimiento */
   const cullBanosRef = useRef<() => void>(() => undefined);
-  /** ⚡ v0.14.3: tarjetita de baño PEDIDA que espera a que el
-   * culling dibuje su burbujita (baño fuera de la vista actual) */
+  /** tarjetita de baño PEDIDA que espera al culling (baño lejano) */
   const popupPendienteBanoRef = useRef<number | null>(null);
 
   // ── Import (input file oculto) ───────────────────────────
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  // ── Lista filtrada + ordenada ────────────────────────────
-  const lugaresOrdenados: LugarConDistancia[] = useMemo(() => {
+  // ── Panel inferior (v0.15.0) ─────────────────────────────
+  const [snap, setSnap] = useState<Snap>('peek');
+  const [altoHoja, setAltoHoja] = useState(ALTO_PEEK);
+  const altoRef = useRef(ALTO_PEEK);
+  const arrastreRef = useRef<{ y0: number; h0: number; movio: boolean } | null>(null);
+  /** fila con acciones abiertas (⋯) */
+  const [filaAbierta, setFilaAbierta] = useState<string | null>(null);
+  /** filas de lista dibujadas (ventanita — el resto con «Mostrar más») */
+  const [nFilas, setNFilas] = useState(30);
+  /** el panel muestra Ajustes (⚙) en vez de la lista */
+  const [panelAjustes, setPanelAjustes] = useState(false);
+
+  useEffect(() => {
+    setNFilas(30);
+  }, [filtroCosto, filtroCategoria, busqueda, verBanosPublicos]);
+
+  /** altura final del snap actual (según el tamaño de la ventana) */
+  const alturaDeSnap = (s: Snap): number =>
+    s === 'peek' ? ALTO_PEEK : s === 'medio' ? altoMedio() : altoFull();
+
+  /** aplica la altura al panel: al DOM directo (para no depender
+   *  del diff de React cuando el valor no cambia) + al estado */
+  const aplicarAltura = (h: number) => {
+    altoRef.current = h;
+    setAltoHoja(h);
+    if (hojaRef.current) hojaRef.current.style.height = `${h}px`;
+    contRef.current?.style.setProperty('--sv-sheet-h', `${h}px`);
+  };
+
+  useEffect(() => {
+    aplicarAltura(alturaDeSnap(snap));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap]);
+
+  // ── Lista unificada por cercanía (tuya + base pública) ──
+  const listaUnificada: FilaLista[] = useMemo(() => {
     const t = busqueda.toLowerCase().trim();
-    let lista = estado.lugares
+    const origen = miPosicion ?? centroMapa;
+    const d = (lat: number, lng: number) =>
+      origen ? distanciaMetros(origen.lat, origen.lng, lat, lng) : -1;
+
+    const mios: FilaLista[] = estado.lugares
       .filter((l) => (filtroCategoria ? l.categoriaId === filtroCategoria : true))
+      .filter((l) => (filtroCosto ? (l.costo ?? 'desconocido') === filtroCosto : true))
       .filter((l) =>
         t ? `${l.nombre} ${l.nota} ${l.distrito || ''} ${l.horario || ''}`.toLowerCase().includes(t) : true
-      );
+      )
+      .map((l) => ({ tipo: 'mio', ld: { lugar: l, distM: d(l.lat, l.lng) }, distM: d(l.lat, l.lng) }));
 
-    if (orden === 'cercania' && miPosicion) {
-      lista = [...lista].sort(
-        (a, b) =>
-          distanciaMetros(miPosicion.lat, miPosicion.lng, a.lat, a.lng) -
-          distanciaMetros(miPosicion.lat, miPosicion.lng, b.lat, b.lng)
-      );
-    } else if (orden === 'nombre') {
-      lista = [...lista].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    } else {
-      lista = [...lista].sort((a, b) => (b.creadoEn || 0) - (a.creadoEn || 0));
+    let publicos: FilaLista[] = [];
+    if (verBanosPublicos && !filtroCategoria) {
+      publicos = BANOS_PUBLICOS_OSM.filter((b) => (filtroCosto ? b.costo === filtroCosto : true))
+        .filter((b) => (t ? `${b.nombre || ''} ${b.horario || ''}`.toLowerCase().includes(t) : true))
+        .map((b) => ({ tipo: 'publico' as const, bano: b, distM: d(b.lat, b.lng) }))
+        .sort((a, b) => a.distM - b.distM)
+        .slice(0, 80);
     }
-    return lista.map((l) => ({
-      lugar: l,
-      distM: miPosicion ? distanciaMetros(miPosicion.lat, miPosicion.lng, l.lat, l.lng) : -1,
-    }));
-  }, [estado.lugares, filtroCategoria, busqueda, orden, miPosicion]);
 
-  const distritos = useMemo(
-    () => new Set(estado.lugares.map((l) => l.distrito).filter(Boolean)).size,
-    [estado.lugares]
-  );
-
-  /** 🚻 FASE BQ: los baños públicos más cercanos (top 8, con GPS) */
-  const banosCercanos = useMemo(() => {
-    if (!miPosicion) return [];
-    return BANOS_PUBLICOS_OSM.filter((b) => verCosto[b.costo])
-      .map((b) => ({ bano: b, distM: distanciaMetros(miPosicion.lat, miPosicion.lng, b.lat, b.lng) }))
-      .sort((a, b) => a.distM - b.distM)
-      .slice(0, 8);
+    const todas = [...mios, ...publicos];
+    if (origen) todas.sort((a, b) => a.distM - b.distM);
+    return todas;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [miPosicion, verCosto]);
+  }, [estado.lugares, filtroCategoria, filtroCosto, busqueda, miPosicion, centroMapa, verBanosPublicos]);
+
+  /** tus lugares que dibujan pin (mismos filtros de chips/búsqueda —
+   *  SIN distancia: así el GPS no redibuja marcadores a cada tic) */
+  const lugaresParaMapa = useMemo(
+    () =>
+      estado.lugares
+        .filter((l) => (filtroCategoria ? l.categoriaId === filtroCategoria : true))
+        .filter((l) => (filtroCosto ? (l.costo ?? 'desconocido') === filtroCosto : true))
+        .filter((l) => {
+          const t = busqueda.toLowerCase().trim();
+          return t
+            ? `${l.nombre} ${l.nota} ${l.distrito || ''} ${l.horario || ''}`.toLowerCase().includes(t)
+            : true;
+        }),
+    [estado.lugares, filtroCategoria, filtroCosto, busqueda]
+  );
 
   // ── GPS en vivo (mismo patrón resistente del mapa) ──────
   useEffect(() => {
@@ -882,7 +980,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     const map = L.map(mapDivRef.current, {
       center: [-12.046374, -77.042793], // Lima centro
       zoom: 12,
-      zoomControl: true,
+      zoomControl: false, // el diseño no lleva botones de zoom: pellizcá o scrolleá
       attributionControl: true,
     });
     tileRef.current = L.layerGroup();
@@ -895,9 +993,15 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
     tileRef.current.addTo(map);
     lugaresLayerRef.current = L.layerGroup().addTo(map);
-    banosSeedLayerRef.current = L.layerGroup().addTo(map); // FASE BQ: burbujitas de baños públicos
+    banosSeedLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    const c = map.getCenter();
+    setCentroMapa({ lat: c.lat, lng: c.lng });
+    // al abrir en pantalla completa el contenedor ya tiene su
+    // tamaño, pero por si acaso (animaciones/resize del SO):
+    const raf = requestAnimationFrame(() => map.invalidateSize());
     return () => {
+      cancelAnimationFrame(raf);
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
@@ -907,6 +1011,18 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       markerRefs.current = {};
     };
   }, []);
+
+  // ── Resize de la ventana: el mapa se re-mide y el panel
+  //    re-calcula sus alturas ────────────────────────────────
+  useEffect(() => {
+    const onResize = () => {
+      mapRef.current?.invalidateSize();
+      aplicarAltura(alturaDeSnap(snap));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap]);
 
   // ── Cambiar tiles con el estilo ─────────────────────────
   useEffect(() => {
@@ -927,13 +1043,11 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     );
   }, [estilo]);
 
-  // ── 🫧 (v0.14.2) Zoom adaptativo: cerca = burbujita, lejos = puntito ──
-  // Los baños solo se reconstruyen al CRUZAR el umbral (zoomend),
-  // no en cada tic del zoom — así el mapa sigue fluido.
+  // ── Zoom adaptativo: cerca = etiqueta, lejos = puntito ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const alZoom = () => setModoBurbuja(map.getZoom() >= 14);
+    const alZoom = () => setModoEtiqueta(map.getZoom() >= 14);
     alZoom();
     map.addEventListener('zoomend', alZoom);
     return () => {
@@ -942,14 +1056,17 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── ⚡ (v0.14.3) Culling: al terminar cada movimiento del mapa
-  // (drag, zoom, flyTo) se refrescan las burbujitas visibles —
-  // entra lo que se ve, sale lo que no. Diferencial: nada se
-  // reconstruye de más.
+  // ── ⚡ Culling + centro: al terminar cada movimiento del mapa
+  //    se refrescan los pines visibles y se re-ordena la lista
+  //    (si no hay GPS ordena por el centro del mapa) ──────────
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const alMover = () => cullBanosRef.current();
+    const alMover = () => {
+      cullBanosRef.current();
+      const c = map.getCenter();
+      setCentroMapa({ lat: c.lat, lng: c.lng });
+    };
     map.addEventListener('moveend', alMover);
     return () => {
       map.removeEventListener('moveend', alMover);
@@ -957,14 +1074,14 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── El mapa sigue al TEMA de la app (mismo patrón) ──────
+  // ── El mapa sigue al TEMA de la app ──────────────────────
   useEffect(() => {
     const onTema = () => setEstilo(getEstiloMapa());
     window.addEventListener('rt_theme', onTema);
     return () => window.removeEventListener('rt_theme', onTema);
   }, []);
 
-  // ── Tocar el mapa = guardar un lugar AHÍ ────────────────
+  // ── Tocar el mapa = guardar un lugar AHÍ (se conserva) ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -977,7 +1094,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     };
   }, []);
 
-  // ── Marcadores de lugares ───────────────────────────────
+  // ── Marcadores de TUS lugares ───────────────────────────
   useEffect(() => {
     const map = mapRef.current;
     const layer = lugaresLayerRef.current;
@@ -986,9 +1103,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     layer.clearLayers();
     markerRefs.current = {};
 
-    const visibles = lugaresOrdenados.map((x) => x.lugar);
-
-    for (const l of visibles) {
+    for (const l of lugaresParaMapa) {
       const cat = categoriaPorId(l.categoriaId);
       const distTxt = miPosicion ? ` · a ${formatearDistancia(distanciaMetros(miPosicion.lat, miPosicion.lng, l.lat, l.lng))}` : '';
       const html =
@@ -1005,42 +1120,44 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
 
       const popup =
         `<div style="min-width:200px">` +
-        `<div style="font-weight:800;font-size:13px;margin-bottom:2px">${cat.emoji} ${esc(l.nombre)}</div>` +
-        `<div style="opacity:0.75;font-size:11px;margin-bottom:6px">${esc(cat.nombre)}${l.distrito ? ` · ${esc(l.distrito)}` : ''}${distTxt}</div>` +
-        `<div style="font-size:11.5px;line-height:1.6">` +
-        (l.calificacion > 0 ? `<div><b>Tu nota:</b> <span style="color:#fbbf24">${estrellasDe(l.calificacion)}</span></div>` : '') +
+        `<div style="font-weight:800;font-size:13px;margin-bottom:2px;color:#1d1d1f">${cat.emoji} ${esc(l.nombre)}</div>` +
+        `<div style="opacity:.75;font-size:11px;margin-bottom:6px;color:${GRIS_TXT}">${esc(cat.nombre)}${l.distrito ? ` · ${esc(l.distrito)}` : ''}${distTxt}</div>` +
+        `<div style="font-size:11.5px;line-height:1.6;color:#1d1d1f">` +
+        (l.calificacion > 0 ? `<div><b>Tu nota:</b> <span style="color:#f59e0b">${estrellasDe(l.calificacion)}</span></div>` : '') +
         (l.precio != null ? `<div><b>Precio:</b> S/ ${l.precio.toFixed(2)}</div>` : '') +
-        (l.costo ? `<div><b>Tarifa:</b> <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[l.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>${ETIQUETA_COSTO[l.costo]}</div>` : '') +
+        (l.costo && l.costo !== 'desconocido'
+          ? `<div><b>Tarifa:</b> <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_PIN[l.costo]};border:1px solid #dde1e4;margin-right:4px;vertical-align:middle"></span>${ETIQUETA_COSTO[l.costo]}</div>` : '') +
+        (l.accesible != null ? `<div><b>♿ Accesibilidad:</b> ${l.accesible ? 'Accesible' : 'No accesible'}</div>` : '') +
         (l.horario ? `<div><b>Horario:</b> ${esc(l.horario)}</div>` : '') +
-        (l.nota ? `<div style="opacity:0.85">${esc(l.nota)}</div>` : '') +
+        (l.nota ? `<div style="opacity:.85">${esc(l.nota)}</div>` : '') +
         `</div>` +
         `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${navLinks}</div>` +
         `</div>`;
 
-      const m = L.marker([l.lat, l.lng], { icon }).bindPopup(popup, { className: 'rtmap-popup', closeButton: true });
+      const m = L.marker([l.lat, l.lng], { icon }).bindPopup(popup, { className: 'rtsv-popup', closeButton: true });
       markerRefs.current[l.id] = m;
       m.addTo(layer);
     }
 
-    // Ajustar vista SOLO cuando cambia el conjunto filtrado (no
-    // roba el zoom mientras te movés) — mismo patrón del LiveMap
-    const clave = `${visibles.length}-${filtroCategoria || 'todos'}`;
+    // Ajustar vista SOLO cuando cambia el conjunto filtrado —
+    // con margen arriba (botones) y abajo (el panel asomado)
+    const clave = `${lugaresParaMapa.length}-${filtroCategoria || 'todos'}-${filtroCosto || 'todos'}`;
     if (clave !== claveVistaRef.current) {
       claveVistaRef.current = clave;
-      if (visibles.length > 0) {
-        const bounds = L.latLngBounds(visibles.map((l) => [l.lat, l.lng] as [number, number]));
+      if (lugaresParaMapa.length > 0) {
+        const bounds = L.latLngBounds(lugaresParaMapa.map((l) => [l.lat, l.lng] as [number, number]));
         if (miPosicion) bounds.extend([miPosicion.lat, miPosicion.lng]);
-        map.fitBounds(bounds, { padding: [40, 40] });
+        map.fitBounds(bounds, { paddingTopLeft: [40, 72], paddingBottomRight: [40, ALTO_PEEK + 24] });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lugaresOrdenados, miPosicion, filtroCategoria]);
+  }, [lugaresParaMapa, miPosicion, filtroCategoria, filtroCosto]);
 
-  // ── FASE BQ (v0.14.0): burbujitas de BAÑOS PÚBLICOS en el mapa ──
-  // La base OSM es solo lectura: burbujitas de color según tarifa
-  // (🟢 gratis · 🔴 con pago · 🟠 clientes · ⚪ sin dato), con popup
-  // para navegar o guardar en TU guía. No depende de la lista
-  // del usuario ni de fitBounds: siempre a la vista.
+  // ── ⚡ Baños públicos: pines SOLO LO VISIBLE + TOPE ──────
+  // La base OSM es solo lectura: etiquetas «Gratis / De pago /
+  // Clientes / WC» según tarifa, con popup para navegar o guardar
+  // en TU guía. Solo se dibujan los que caen en la vista (más un
+  // margen) y con un tope: las más cercanas al centro ganan.
   useEffect(() => {
     const layer = banosSeedLayerRef.current;
     if (!layer) return;
@@ -1052,20 +1169,19 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
 
     const prefNav = getAppNavegacion();
-    /** burbujitas dibujadas ahora (idx → marker) — solo la vista */
+    /** pines dibujados ahora (idx → marker) — solo la vista */
     const dibujadas = new Map<number, L.Marker>();
+    /** tope según el modo: las etiquetas pesan más que los puntitos */
+    const tope = modoEtiqueta ? MAX_ETIQUETAS : MAX_PUNTITOS;
 
-    /** ⚡ (v0.14.3) SOLO LO VISIBLE: dibuja las burbujitas que caen
-     * dentro de la vista (más un margen) y saca las que salieron.
-     * Diferencial — las 1.117 de la base NUNCA viven todas juntas
-     * en el DOM: el mapa queda liviano aunque la base crezca. */
     const cull = () => {
       const map = mapRef.current;
       if (!map) return;
-      // vista actual + 35% de margen: lo que está por entrar ya
-      // queda dibujado → sin titileo al arrastrar el mapa
+      // vista actual + 35% de margen: sin titileo al arrastrar
       const enVista = map.getBounds().pad(0.35);
-      // 1) sacar las que salieron de la vista
+      const c = map.getCenter();
+
+      // 1) sacar los pines que salieron de la vista
       for (const [idx, m] of dibujadas) {
         if (!enVista.contains(m.getLatLng())) {
           layer.removeLayer(m);
@@ -1073,17 +1189,50 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           if (banosMarkerRefs.current[idx] === m) delete banosMarkerRefs.current[idx];
         }
       }
-      // 2) dibujar las que entraron (y pasan el filtro de tarifa)
+
+      // 2) dibujar los que entraron (y pasan el filtro de tarifa),
+      //    al tope: los más cercanos al centro de la vista ganan
+      const candidatos: { b: BanoPublicoOSM; d: number }[] = [];
       for (const b of BANOS_PUBLICOS_OSM) {
-        if (!verCosto[b.costo] || dibujadas.has(b.idx)) continue;
+        if (filtroCosto && b.costo !== filtroCosto) continue;
+        if (dibujadas.has(b.idx)) continue;
         if (!enVista.contains([b.lat, b.lng])) continue;
-        const m = crearMarkerBano(b, modoBurbuja, prefNav);
-        dibujadas.set(b.idx, m);
-        banosMarkerRefs.current[b.idx] = m;
-        m.addTo(layer);
+        candidatos.push({ b, d: Math.abs(b.lat - c.lat) + Math.abs(b.lng - c.lng) });
       }
-      // 3) si pidieron la tarjetita de un baño que recién se
-      //    dibuja (Baño urgente / lista), abrirla ahora
+      candidatos.sort((x, y) => x.d - y.d);
+      const cupo = tope - dibujadas.size;
+      if (cupo > 0) {
+        for (const { b } of candidatos.slice(0, cupo)) {
+          const m = crearMarkerBano(b, modoEtiqueta, prefNav);
+          dibujadas.set(b.idx, m);
+          banosMarkerRefs.current[b.idx] = m;
+          m.addTo(layer);
+        }
+      }
+
+      // 3) respetar el tope: si sobran pines (zoom OUT), afuera
+      //    los más lejanos al centro
+      while (dibujadas.size > tope) {
+        let peorIdx: number | null = null;
+        let peorD = -1;
+        let peorM: L.Marker | null = null;
+        for (const [idx, m] of dibujadas) {
+          const p = m.getLatLng();
+          const dd = Math.abs(p.lat - c.lat) + Math.abs(p.lng - c.lng);
+          if (dd > peorD) {
+            peorD = dd;
+            peorIdx = idx;
+            peorM = m;
+          }
+        }
+        if (peorIdx == null || !peorM) break;
+        layer.removeLayer(peorM);
+        dibujadas.delete(peorIdx);
+        if (banosMarkerRefs.current[peorIdx] === peorM) delete banosMarkerRefs.current[peorIdx];
+      }
+
+      // 4) tarjetita pedida por «Baño urgente» o la lista: si el
+      //    pin ya se dibujó, se abre su popup
       const pend = popupPendienteBanoRef.current;
       if (pend != null) {
         popupPendienteBanoRef.current = null;
@@ -1094,14 +1243,11 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     cullBanosRef.current = cull;
     cull(); // dibujar lo visible YA, sin esperar al primer moveend
     // NOTA: sin depender de miPosicion a propósito — así NO se
-    // reconstruyen las burbujitas con cada tic del GPS (la
-    // distancia vive en la lista y en la tarjeta de urgente).
+    // reconstruyen los pines con cada tic del GPS.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verBanosPublicos, verCosto, modoBurbuja]);
+  }, [verBanosPublicos, modoEtiqueta, filtroCosto]);
 
   // ── Guardar baño público desde el popup (clicks delegados) ──
-  // El botón vive en el HTML del popup de Leaflet — un solo
-  // listener en el contenedor del mapa lo atiende.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1127,8 +1273,8 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     if (!map || !miPosicion) return;
     const html =
       `<div style="position:relative;width:22px;height:22px;">` +
-      `<span style="position:absolute;inset:0;border-radius:50%;background:#3b82f6;opacity:0.35;animation:rtmapPing 1.8s ease-out infinite"></span>` +
-      `<div style="position:absolute;inset:4px;border-radius:50%;background:#2563eb;border:2.5px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.55)"></div>` +
+      `<span style="position:absolute;inset:0;border-radius:50%;background:#1a73e8;opacity:0.35;animation:rtmapPing 1.8s ease-out infinite"></span>` +
+      `<div style="position:absolute;inset:4px;border-radius:50%;background:#1a73e8;border:2.5px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.55)"></div>` +
       `</div>`;
     const icon = L.divIcon({ className: '', html, iconSize: [22, 22], iconAnchor: [11, 11] });
     if (miPosMarkerRef.current) {
@@ -1136,10 +1282,67 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       miPosMarkerRef.current.setIcon(icon);
     } else {
       miPosMarkerRef.current = L.marker([miPosicion.lat, miPosicion.lng], { icon, zIndexOffset: 1000 })
-        .bindTooltip('Tú', { className: 'rtmap-tooltip', direction: 'top', offset: [0, -12] })
+        .bindTooltip('Tú', { className: 'rtsv-tooltip', direction: 'top', offset: [0, -12] })
         .addTo(map);
     }
   }, [miPosicion]);
+
+  // ── Esc = salir (si no hay nada abierto encima) ──────────
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (modalLugar || catsAbierto) return; // primero cierra el modal
+      if (urgente) {
+        setUrgente(null);
+        return;
+      }
+      onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalLugar, catsAbierto, urgente, onClose]);
+
+  // ── Arrastre del panel inferior (dedo o mouse) ──────────
+  const iniciarArrastre = (e: React.PointerEvent<HTMLDivElement>) => {
+    // no arrastrás desde los controles (chips/buscador/botones)
+    if ((e.target as HTMLElement).closest('button, input, a, [data-no-arrastrar]')) return;
+    arrastreRef.current = { y0: e.clientY, h0: altoRef.current, movio: false };
+    hojaRef.current?.classList.add('rtsv-sin-transicion');
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  const moverArrastre = (e: React.PointerEvent<HTMLDivElement>) => {
+    const a = arrastreRef.current;
+    if (!a) return;
+    const dy = a.y0 - e.clientY;
+    if (Math.abs(dy) > 6) a.movio = true;
+    const h = clamp(a.h0 + dy, ALTO_PEEK, altoFull());
+    altoRef.current = h;
+    if (hojaRef.current) hojaRef.current.style.height = `${h}px`;
+    contRef.current?.style.setProperty('--sv-sheet-h', `${h}px`);
+  };
+
+  const soltarArrastre = () => {
+    const a = arrastreRef.current;
+    if (!a) return;
+    arrastreRef.current = null;
+    hojaRef.current?.classList.remove('rtsv-sin-transicion');
+    if (!a.movio) {
+      // toque seco sobre el asa: cicla peek → medio → full
+      const orden: Snap[] = ['peek', 'medio', 'full'];
+      setSnap(orden[(orden.indexOf(snap) + 1) % 3]);
+      return;
+    }
+    // soltó: imantá al snap más cercano
+    const h = altoRef.current;
+    const dists: [Snap, number][] = [
+      ['peek', Math.abs(h - ALTO_PEEK)],
+      ['medio', Math.abs(h - altoMedio())],
+      ['full', Math.abs(h - altoFull())],
+    ];
+    dists.sort((x, y) => x[1] - y[1]);
+    setSnap(dists[0][0]);
+  };
 
   // ── Acciones ─────────────────────────────────────────────
 
@@ -1160,10 +1363,11 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     import('../services/mapStyle').then(({ setEstiloMapa }) => setEstiloMapa(siguiente));
   };
 
+  const nombreEstilo = estilo === 'oscuro' ? 'Oscuro' : estilo === 'claro' ? 'Claro' : 'Estándar';
+
   /** 🚻 Centrar el mapa en un baño público y abrir su tarjetita —
-   * con el culling (v0.14.3) su burbujita puede no estar dibujada
-   * todavía (solo se dibujan los baños de la vista): el mapa vuela
-   * hasta él, el culling la dibuja y la tarjetita se abre sola. */
+   * con el culling su pin puede no estar dibujado todavía: el
+   * mapa vuela hasta él, el culling lo dibuja y se abre solo. */
   const abrirPopupBanoPublico = (b: BanoPublicoOSM) => {
     const map = mapRef.current;
     if (!map) return;
@@ -1173,15 +1377,14 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       ya.openPopup();
       return;
     }
-    // primero el pedido, DESPUÉS el vuelo: el moveend del setView
-    // dispara el culling, que dibuja la burbujita y abre su tarjetita
+    // primero el pedido, DESPUÉS el vuelo: el moveend dispara el
+    // culling, que dibuja el pin y abre su tarjetita
     popupPendienteBanoRef.current = b.idx;
     map.setView([b.lat, b.lng], 17, { animate: true });
   };
 
-  /** 🚻 BAÑO URGENTE — FASE BQ: ahora mira TU guía Y la base
-   *  pública: gana el más cercano de los dos. Sin GPS vivo →
-   * fix puntual; sin ninguno → aviso honesto. */
+  /** 🚻 BAÑO URGENTE: mira TU guía Y la base pública — gana el
+   *  más cercano de los dos. Sin GPS vivo → fix puntual. */
   const buscarBanoUrgente = async () => {
     let pos = miPosicion;
     if (!pos) {
@@ -1192,21 +1395,18 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
       toast('Sin GPS', 'No pude ubicarte — activá la ubicación e intentá de nuevo', 'error');
       return;
     }
-    // el más cercano de TU guía…
     const mio = masCercanoPorCategoria('bano', pos.lat, pos.lng);
-    // …y el más cercano de la base pública (Lima y todo el Perú)
     const publico = banoPublicoMasCercano(pos.lat, pos.lng);
 
     if (!mio && !publico) {
       toast(
         'No encontré baños cerca',
-        'Guardá uno con 📍 Guardar aquí la próxima vez que veas uno bueno — este botón es ORO en ruta',
+        'Guardá uno con el botón «+» la próxima vez que veas uno bueno — este botón es ORO en ruta',
         'warning'
       );
       return;
     }
 
-    // gana el más cercano de los dos
     const ganaPublico = !mio || (publico && publico.distM < mio.distM);
     if (ganaPublico && publico) {
       setUrgente({ tipo: 'publico', bano: publico.bano, distM: publico.distM });
@@ -1220,7 +1420,6 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
     if (mio) {
       setUrgente({ tipo: 'mio', ld: mio });
-      // centrar el mapa en él y abrir su popup
       if (mapRef.current) {
         mapRef.current.setView([mio.lugar.lat, mio.lugar.lng], 16, { animate: true });
         markerRefs.current[mio.lugar.id]?.openPopup();
@@ -1229,8 +1428,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
   };
 
-  /** 💾 Guardar un baño de la base pública en TU guía (le ponés
-   *  tu nota y calificación) — desde el popup del mapa o la lista */
+  /** 💾 Guardar un baño de la base pública en TU guía */
   const guardarBanoPublico = (b: BanoPublicoOSM) => {
     agregarLugar({
       nombre: b.nombre || 'Baño público',
@@ -1244,7 +1442,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     toast('💾 Guardado en tu guía', `${b.nombre || 'Baño público'} — ahora ponéle tu nota desde la lista`, 'success');
   };
 
-  /** 📍 Guardar aquí (desde mi ubicación GPS actual) */
+  /** ➕ Guardar aquí (desde mi ubicación GPS actual) */
   const guardarAqui = async () => {
     let pos = miPosicion;
     if (!pos) {
@@ -1259,7 +1457,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   };
 
   const guardarDesdeModal = (datos: {
-    lat: number; // 🩹 28-dic: pin FINAL del modal (antes se guardaba el de apertura = GPS)
+    lat: number;
     lng: number;
     nombre: string;
     categoriaId: string;
@@ -1269,10 +1467,10 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     horario: string;
     distrito?: string;
     costo?: CostoLugar;
+    accesible?: boolean;
   }) => {
     if (!modalLugar) return;
     if (modalLugar.lugar) {
-      // incluye lat/lng → editar TAMBIÉN mueve el lugar si buscaste otra dirección
       editarLugar(modalLugar.lugar.id, datos);
       toast('✏️ Lugar actualizado', datos.nombre, 'success');
     } else {
@@ -1285,6 +1483,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const borrarLugar = (l: LugarSupervivencia) => {
     eliminarLugar(l.id);
     setConfirmandoBorrar(null);
+    setFilaAbierta(null);
     if (urgente?.tipo === 'mio' && urgente.ld.lugar.id === l.id) setUrgente(null);
     toast('🗑️ Lugar borrado', l.nombre, 'info');
   };
@@ -1296,8 +1495,6 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
   };
 
-  /** 🚻 Ver un baño público de la base en el mapa (zoom + popup —
-   * la tarjetita se abre sola aunque el baño esté lejos) */
   const verBanoSeedEnMapa = (b: BanoPublicoOSM) => abrirPopupBanoPublico(b);
 
   /** 💾 Exportar respaldo JSON */
@@ -1321,7 +1518,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   /** 📥 Importar respaldo JSON */
   const importar = (ev: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = ev.target.files?.[0];
-    ev.target.value = ''; // permitir re-elegir el mismo archivo
+    ev.target.value = '';
     if (!archivo) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -1337,567 +1534,675 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           `${res.agregados} nuevos · ${res.actualizados} actualizados · ${res.categoriasNuevas} categorías nuevas`,
           'success'
         );
-      } catch (e) {
+      } catch {
         toast('No se pudo leer', 'El archivo no es un JSON válido', 'error');
       }
     };
     reader.readAsText(archivo);
   };
 
-  const nombreEstilo = estilo === 'oscuro' ? 'Oscuro' : estilo === 'claro' ? 'Claro' : 'Estándar';
+    // ── RENDER ──────────────────────────────────────────────
 
-  // ── RENDER ──────────────────────────────────────────────
+  /** colores de los chips de tarifa tal cual el diseño */
+  const chipsTarifa: { c: CostoBano; label: string }[] = [
+    { c: 'gratis', label: 'Gratis' },
+    { c: 'pago', label: 'Con pago' },
+    { c: 'clientes', label: 'Clientes' },
+    { c: 'desconocido', label: 'Sin dato' },
+  ];
+
+  const distritos = new Set(estado.lugares.map((l) => l.distrito).filter(Boolean)).size;
 
   return (
-    <div className="space-y-4 pb-12">
-      {/* styles de popups (mismo look del resto de los mapas) */}
-      <style>{`
-        @keyframes rtmapPing { 0% { transform: scale(1); opacity: 0.6 } 100% { transform: scale(2.6); opacity: 0 } }
-        .rtmap-popup .leaflet-popup-content-wrapper { background: #1e293b; color: #f1f5f9; border-radius: 12px; border: 1px solid #334155; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-        .rtmap-popup .leaflet-popup-tip { background: #1e293b; border: 1px solid #334155; }
-        .rtmap-popup .leaflet-popup-content { margin: 12px 14px; font-size: 12px; line-height: 1.5; }
-        .rtmap-tooltip.leaflet-tooltip { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; font-size: 11px; font-weight: 700; }
-        .rtmap-tooltip.leaflet-tooltip::before { border-top-color: #1e293b; }
-        .leaflet-container { background: ${estilo === 'claro' ? '#e8eef6' : '#0f172a'}; font-family: inherit; }
-        .leaflet-bar a { background: #1e293b; color: #e2e8f0; border-color: #334155; }
-        .leaflet-bar a:hover { background: #334155; }
-        .leaflet-control-attribution { background: rgba(15,23,42,.75) !important; color: #94a3b8 !important; font-size: 9px !important; }
-        .leaflet-control-attribution a { color: #cbd5e1 !important; }
-        .light .rtmap-popup .leaflet-popup-content-wrapper { background: #ffffff; color: #0f1a2e; border-color: #dbe3ee; box-shadow: 0 8px 24px rgba(15,23,42,.18); }
-        .light .rtmap-popup .leaflet-popup-tip { background: #ffffff; border-color: #dbe3ee; }
-        .light .rtmap-tooltip.leaflet-tooltip { background: #ffffff; color: #0f1a2e; border-color: #dbe3ee; }
-        .light .rtmap-tooltip.leaflet-tooltip::before { border-top-color: #ffffff; }
-        .light .leaflet-bar a { background: #ffffff; color: #334155; border-color: #dbe3ee; }
-        .light .leaflet-bar a:hover { background: #f1f5f9; }
-        .light .leaflet-control-attribution { background: rgba(255,255,255,.82) !important; color: #51617b !important; }
-        .light .leaflet-control-attribution a { color: #2563eb !important; }
-      `}</style>
+    <>
+      {/* ═══ PANTALLA COMPLETA: el mapa vive abajo de todo ═══ */}
+      <div
+        ref={contRef}
+        className="rtsv-pantalla fixed inset-0 z-50 overflow-hidden bg-slate-200 select-none"
+        style={{ '--sv-sheet-h': `${altoHoja}px` } as React.CSSProperties}
+      >
+        {/* estilos de la pantalla (popups claros, chips, asa del panel) */}
+        <style>{`
+          @keyframes rtmapPing { 0% { transform: scale(1); opacity: .6 } 100% { transform: scale(2.6); opacity: 0 } }
+          .rtsv-pantalla .leaflet-container { background: ${estilo === 'claro' ? '#e8eef6' : '#0f172a'}; font-family: inherit; }
+          .rtsv-pantalla .leaflet-bottom.leaflet-right { bottom: calc(var(--sv-sheet-h, 272px) + 4px); }
+          .rtsv-pantalla .leaflet-control-attribution { background: rgba(255,255,255,.74) !important; color: ${GRIS_TXT} !important; font-size: 9px !important; }
+          .rtsv-pantalla .leaflet-control-attribution a { color: #1b7a2f !important; }
+          .rtsv-popup .leaflet-popup-content-wrapper { background: #ffffff; color: #1d1d1f; border-radius: 16px; border: 1px solid ${LINEA_FILA}; box-shadow: 0 10px 28px rgba(15,23,42,.2); }
+          .rtsv-popup .leaflet-popup-tip { background: #ffffff; border: 1px solid ${LINEA_FILA}; }
+          .rtsv-popup .leaflet-popup-content { margin: 12px 14px; font-size: 12px; line-height: 1.5; }
+          .rtsv-popup a.leaflet-popup-close-button { color: ${GRIS_TXT} !important; }
+          .rtsv-tooltip.leaflet-tooltip { background: #ffffff; color: #1d1d1f; border: 1px solid ${LINEA_FILA}; font-size: 11px; font-weight: 700; box-shadow: 0 2px 6px rgba(15,23,42,.14); }
+          .rtsv-tooltip.leaflet-tooltip::before { border-top-color: #ffffff; }
+          .rtsv-chips-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+          .rtsv-chips-scroll::-webkit-scrollbar { display: none; }
+          .rtsv-hoja { transition: height 300ms cubic-bezier(.2,.8,.2,1); }
+          .rtsv-hoja.rtsv-sin-transicion { transition: none !important; }
+          .rtsv-lista-scroll { overscroll-behavior: contain; }
+          .rtsv-lista-scroll::-webkit-scrollbar { width: 5px; }
+          .rtsv-lista-scroll::-webkit-scrollbar-thumb { background: ${BORDE_CHIP}; border-radius: 3px; }
+        `}</style>
 
-      {/* ═══ HEADER ═══ */}
-      <div className="p-5 rounded-2xl bg-slate-800 border border-slate-700 shadow-xl">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20">
-              <MapPin className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-white">🧭 Modo Supervivencia</h1>
-              <p className="text-xs text-slate-400">
-                Tu guía de ruta: baños, comida barata, mecánicos y más — solo en este teléfono 🔒
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] font-bold">
-            <span className="px-2.5 py-1.5 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300">
-              {estado.lugares.length} lugares
-            </span>
-            {distritos > 0 && (
-              <span className="px-2.5 py-1.5 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300">
-                {distritos} {distritos === 1 ? 'distrito' : 'distritos'}
-              </span>
-            )}
-            {gpsEstado === 'ok' ? (
-              <span className="flex h-2 w-2 relative ml-1">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-            ) : gpsEstado === 'buscando' ? (
-              <span className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
-                <Loader2 className="w-3 h-3 animate-spin" /> GPS…
-              </span>
-            ) : (
-              <button
-                onClick={() => setReintentosGPS((n) => n + 1)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-all"
-              >
-                <RefreshCw className="w-3 h-3" /> Sin GPS
-              </button>
-            )}
-          </div>
-        </div>
+        {/* Mapa: TODO el ancho y alto (diseño) */}
+        <div ref={mapDivRef} className="absolute inset-0 z-0" />
 
-        {/* Botones de acción principales */}
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button
-            onClick={buscarBanoUrgente}
-            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-black shadow-lg shadow-sky-600/20 transition-all active:scale-[0.98]"
-          >
-            <ToiletIcon className="w-5 h-5" /> 🚻 Baño urgente — el más cercano
-          </button>
-          <button
-            onClick={guardarAqui}
-            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black shadow-lg shadow-emerald-600/20 transition-all active:scale-[0.98]"
-          >
-            <Plus className="w-5 h-5" /> 📍 Guardar aquí (donde estoy)
-          </button>
-        </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setCatsAbierto(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all"
-          >
-            <TagIcon className="w-3.5 h-3.5" /> Categorías ({estado.categorias.length})
-          </button>
-          {/* 🚻 FASE BQ: toggle de la base pública de baños */}
-          <button
-            onClick={() => setVerBanosPublicos((v) => !v)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
-              verBanosPublicos
-                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/25'
-                : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:bg-slate-800'
-            }`}
-            title="Mostrar u ocultar los baños públicos de la base OpenStreetMap (Lima y todo el Perú)"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full border border-white/60"
-              style={{ backgroundColor: verBanosPublicos ? COLOR_COSTO.gratis : '#64748b' }}
-            />
-            🚻 Baños públicos ({BANOS_PUBLICOS_OSM.length}) {verBanosPublicos ? '· a la vista' : '· ocultos'}
-          </button>
-          <button
-            onClick={exportar}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all"
-          >
-            <Download className="w-3.5 h-3.5" /> Exportar respaldo
-          </button>
-          <button
-            onClick={() => importInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all"
-          >
-            <Upload className="w-3.5 h-3.5" /> Importar respaldo
-          </button>
-          <input ref={importInputRef} type="file" accept=".json,application/json" onChange={importar} className="hidden" />
-        </div>
-      </div>
+        {/* input oculto de importación de respaldo (ajustes) */}
+        <input ref={importInputRef} type="file" accept=".json,application/json" onChange={importar} className="hidden" />
 
-      {/* ═══ BAÑO URGENTE: RESULTADO ═══ */}
-      {urgente && urgente.tipo === 'mio' && (
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-500/15 via-slate-800 to-slate-800 border border-sky-500/40 shadow-xl">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-2xl shrink-0">
-                🚻
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wide text-sky-300">Baño más cercano — tu guía</p>
-                <p className="text-lg font-black text-white leading-tight truncate">{urgente.ld.lugar.nombre}</p>
-                <p className="text-xs text-slate-300">
-                  a {formatearDistancia(urgente.ld.distM)}
-                  {urgente.ld.lugar.precio != null ? ` · S/ ${urgente.ld.lugar.precio.toFixed(2)}` : ''}
-                  {urgente.ld.lugar.costo ? ` · ${ETIQUETA_COSTO[urgente.ld.lugar.costo]}` : ''}
-                  {urgente.ld.lugar.calificacion > 0 ? ` · ${estrellasDe(urgente.ld.lugar.calificacion)}` : ''}
-                </p>
-                {urgente.ld.lugar.nota && (
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">{urgente.ld.lugar.nota}</p>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <NavegarButton lat={urgente.ld.lugar.lat} lng={urgente.ld.lugar.lng} size="md" label="Ir ya" />
-              <button
-                onClick={() => setUrgente(null)}
-                className="p-2 rounded-xl text-slate-500 hover:text-white hover:bg-slate-700/60 transition-colors"
-                title="Cerrar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {urgente && urgente.tipo === 'publico' && (
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-slate-800 to-slate-800 border border-emerald-500/40 shadow-xl">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-2xl shrink-0">
-                🚻
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">Baño público más cercano · base OpenStreetMap</p>
-                <p className="text-lg font-black text-white leading-tight truncate">{urgente.bano.nombre || 'Baño público'}</p>
-                <p className="text-xs text-slate-300">
-                  a {formatearDistancia(urgente.distM)} ·
-                  <span
-                    className="inline-block w-2 h-2 rounded-full mx-1 border border-white/50 align-middle"
-                    style={{ backgroundColor: COLOR_COSTO[urgente.bano.costo] }}
-                  />
-                  {ETIQUETA_COSTO[urgente.bano.costo]}
-                  {urgente.bano.horario ? ` · 🕒 ${urgente.bano.horario}` : ''}
-                </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Base pública — confirmá al llegar 📍</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <NavegarButton lat={urgente.bano.lat} lng={urgente.bano.lng} size="md" label="Ir ya" />
-              <button
-                onClick={() => guardarBanoPublico(urgente.bano)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-all active:scale-95"
-                title="Guardar este baño en tu guía, con tu nota y calificación"
-              >
-                💾 Guardar
-              </button>
-              <button
-                onClick={() => setUrgente(null)}
-                className="p-2 rounded-xl text-slate-500 hover:text-white hover:bg-slate-700/60 transition-colors"
-                title="Cerrar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══ FILTROS + BÚSQUEDA ═══ */}
-      <div className="p-4 rounded-2xl bg-slate-800 border border-slate-700 shadow-xl space-y-3">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-slate-900/70 border border-slate-700">
-            <SearchIcon className="w-4 h-4 text-slate-500 shrink-0" />
-            <input
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por nombre, nota o distrito…"
-              className="w-full bg-transparent text-sm text-white placeholder:text-slate-600 focus:outline-none"
-            />
-            {busqueda && (
-              <button onClick={() => setBusqueda('')} className="text-slate-500 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          <div className="relative">
-            <select
-              value={orden}
-              onChange={(e) => setOrden(e.target.value as 'cercania' | 'nombre' | 'reciente')}
-              className="appearance-none flex items-center gap-1.5 pl-3 pr-8 py-2.5 rounded-xl bg-slate-900/70 border border-slate-700 text-xs font-bold text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
+        {/* ═══ Barra superior: salir (izquierda) + estilo (derecha) ═══ */}
+        <div className="absolute top-3 left-3 right-3 z-[600] flex items-center justify-between gap-2 pointer-events-none">
+          <div className="flex items-center gap-2 pointer-events-auto">
+            <button
+              onClick={onClose}
+              className="w-11 h-11 rounded-full bg-white text-[#1d1d1f] shadow-lg flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="Salir del Modo Supervivencia"
+              title="Salir (Esc)"
             >
-              <option value="cercania">Por cercanía</option>
-              <option value="nombre">Por nombre</option>
-              <option value="reciente">Por recientes</option>
-            </select>
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <span className="hidden sm:flex items-center gap-1.5 h-11 px-4 rounded-full bg-white shadow-lg text-[#1d1d1f] text-[13px] font-bold">
+              🧭 Supervivencia
+            </span>
           </div>
-        </div>
-
-        {/* Chips de categoría */}
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setFiltroCategoria(null)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-              !filtroCategoria
-                ? 'bg-blue-600 border-blue-500 text-white'
-                : 'bg-slate-900/60 border-slate-700 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Todos ({estado.lugares.length})
-          </button>
-          {estado.categorias.map((c) => {
-            const n = estado.lugares.filter((l) => l.categoriaId === c.id).length;
-            if (n === 0 && filtroCategoria !== c.id) return null; // chips solo con lugares
-            const activa = filtroCategoria === c.id;
-            return (
-              <button
-                key={c.id}
-                onClick={() => setFiltroCategoria(activa ? null : c.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                  activa ? 'text-white border-transparent' : 'bg-slate-900/60 border-slate-700 text-slate-300 hover:bg-slate-800'
-                }`}
-                style={activa ? { backgroundColor: c.color } : undefined}
-              >
-                <span>{c.emoji}</span> {c.nombre} ({n})
-              </button>
-            );
-          })}
-        </div>
-
-        <p className="text-[10px] text-slate-500">
-          💡 La lista funciona sin internet — solo el mapa gasta datos. Tocá el mapa para guardar un lugar ahí.
-        </p>
-      </div>
-
-      {/* ═══ MAPA ═══ */}
-      <div className="relative rounded-2xl bg-slate-800 border border-slate-700 shadow-xl overflow-hidden isolate">
-        <div className="h-[380px] sm:h-[460px] relative">
-          <div ref={mapDivRef} className="absolute inset-0 z-0" />
-
-          {/* Botón centrar en mí */}
-          <button
-            onClick={centrarEnMi}
-            className="absolute bottom-4 right-3 z-10 p-2.5 rounded-xl bg-slate-900/90 text-white hover:bg-slate-800 border border-slate-700 shadow-lg transition-all"
-            title="Centrar en mi posición"
-          >
-            <LocateFixed className="w-4 h-4" />
-          </button>
-
-          {/* Botón estilo */}
           <button
             onClick={cambiarEstilo}
-            className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-900/90 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition-all"
+            className="pointer-events-auto h-11 px-4 rounded-full bg-white shadow-lg text-[#1d1d1f] text-[12px] font-bold active:scale-95 transition-transform flex items-center gap-1.5"
             title="Cambiar el estilo del mapa (oscuro / claro / estándar)"
           >
             🎨 {nombreEstilo}
           </button>
-
-          {/* Leyenda */}
-          <div className="absolute top-3 left-3 z-10 flex flex-col gap-1 px-2.5 py-2 rounded-xl bg-slate-900/80 backdrop-blur-md border border-slate-700 text-[10px] font-bold text-slate-300 max-h-[42vh] overflow-y-auto custom-scrollbar">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 border border-white/60" /> Tú (GPS)
-            </span>
-            {estado.categorias
-              .filter((c) => estado.lugares.some((l) => l.categoriaId === c.id))
-              .map((c) => (
-                <span key={c.id} className="flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-white/60"
-                    style={{ backgroundColor: c.color }}
-                  />
-                  {c.emoji} {c.nombre}
-                </span>
-              ))}
-            {/* 🚻 FASE BQ: leyenda de la base pública */}
-            {verBanosPublicos && (
-              <>
-                <span className="border-t border-slate-700/70 my-1" />
-                <span className="text-slate-400">🚻 Baños públicos:</span>
-                {(['gratis', 'pago', 'clientes', 'desconocido'] as CostoBano[])
-                  .filter((c) => verCosto[c])
-                  .map((c) => (
-                    <span key={c} className="flex items-center gap-1.5">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border-2 border-white/80 shadow-sm"
-                        style={{ background: `radial-gradient(circle at 32% 26%, ${COLOR_COSTO_CLARO[c]} 0%, ${COLOR_COSTO[c]} 60%)` }}
-                      />
-                      {ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})
-                    </span>
-                  ))}
-              </>
-            )}
-          </div>
         </div>
-      </div>
 
-      {/* ═══ LISTA (offline-friendly) ═══ */}
-      {lugaresOrdenados.length === 0 ? (
-        <div className="p-6 rounded-2xl border border-dashed border-slate-700 bg-slate-800/50 text-center">
-          <p className="text-4xl mb-3">🧭</p>
-          <p className="text-sm font-bold text-white">
-            {estado.lugares.length === 0 ? 'Tu guía está vacía' : 'Nada con ese filtro'}
-          </p>
-          <p className="text-xs text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
-            {estado.lugares.length === 0
-              ? 'Mirá las burbujitas 🚻 del mapa: son baños públicos de la base — tocá una y «Guardar en mi guía». O guardá tu primer lugar con «📍 Guardar aquí», tocando el mapa o buscando su dirección.'
-              : 'Probá otro filtro o limpiá la búsqueda.'}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {lugaresOrdenados.map(({ lugar, distM }) => {
-            const cat = categoriaPorId(lugar.categoriaId);
-            return (
+        {/* ═══ BAÑO URGENTE: tarjetita sobre el mapa ═══ */}
+        {urgente && (
+          <div className="absolute top-[68px] left-1/2 -translate-x-1/2 z-[650] w-[min(92vw,430px)] rounded-3xl bg-white shadow-2xl px-4 py-3.5">
+            <div className="flex items-start gap-3">
               <div
-                key={lugar.id}
-                className="p-3.5 rounded-2xl bg-slate-800 border border-slate-700 shadow-lg hover:border-slate-600 transition-colors"
+                className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl shrink-0 border"
+                style={{
+                  backgroundColor: urgente.tipo === 'mio' ? '#38bdf822' : `${TEAL}1a`,
+                  borderColor: urgente.tipo === 'mio' ? '#38bdf866' : `${TEAL}55`,
+                }}
               >
-                <div className="flex items-start gap-3">
-                  {/* emoji de categoría */}
-                  <button
-                    onClick={() => verEnMapa(lugar)}
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl shrink-0 transition-transform active:scale-90"
-                    style={{ backgroundColor: `${cat.color}33`, border: `1.5px solid ${cat.color}` }}
-                    title="Ver en el mapa"
-                  >
-                    {cat.emoji}
-                  </button>
-
-                  {/* info */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-black text-white truncate">{lugar.nombre}</p>
-                      {distM >= 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[10px] font-black">
-                          {formatearDistancia(distM)}
-                        </span>
-                      )}
-                      {lugar.costo && lugar.costo !== 'desconocido' && (
-                        <span
-                          className="px-2 py-0.5 rounded-lg border text-[10px] font-black"
-                          style={{
-                            borderColor: `${COLOR_COSTO[lugar.costo]}55`,
-                            background: `${COLOR_COSTO[lugar.costo]}22`,
-                            color: COLOR_COSTO[lugar.costo],
-                          }}
-                        >
-                          {ETIQUETA_COSTO[lugar.costo]}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      {cat.nombre}
-                      {lugar.distrito ? ` · ${lugar.distrito}` : ''}
-                      {lugar.horario ? ` · 🕒 ${lugar.horario}` : ''}
-                    </p>
-                    <div className="flex items-center gap-2.5 mt-1 flex-wrap text-[11px]">
-                      {lugar.calificacion > 0 && (
-                        <span className="text-amber-400 font-bold">{estrellasDe(lugar.calificacion)}</span>
-                      )}
-                      {lugar.precio != null && (
-                        <span className="text-emerald-300 font-bold">S/ {lugar.precio.toFixed(2)}</span>
-                      )}
-                      {lugar.nota && (
-                        <span className="text-slate-400 truncate max-w-full">📝 {lugar.nota}</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* acciones */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <NavegarButton lat={lugar.lat} lng={lugar.lng} size="sm" />
-                    <button
-                      onClick={() => setModalLugar({ lat: lugar.lat, lng: lugar.lng, lugar })}
-                      className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
-                      title="Editar"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    {confirmandoBorrar === lugar.id ? (
-                      <button
-                        onClick={() => borrarLugar(lugar)}
-                        className="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[10px] font-black hover:bg-red-500 transition-all animate-pulse"
-                      >
-                        ¿Borrar?
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setConfirmandoBorrar(lugar.id);
-                          setTimeout(() => setConfirmandoBorrar((c) => (c === lugar.id ? null : c)), 2600);
-                        }}
-                        className="p-2 rounded-xl text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                        title="Borrar"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                🚻
               </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ═══ FASE BQ: BAÑOS PÚBLICOS CERCA (base OpenStreetMap) ═══ */}
-      {verBanosPublicos && (!filtroCategoria || filtroCategoria === 'bano') && (
-        <div className="p-4 rounded-2xl bg-slate-800 border border-slate-700 shadow-xl space-y-3">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <ToiletIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-black text-white">🚻 Baños públicos cerca</h2>
-                <p className="text-[11px] text-slate-400">
-                  Base OpenStreetMap · {BANOS_PUBLICOS_OSM.length} en el Perú — tocá «Guardar» para tenerlo en tu guía con tu nota
+              <div className="min-w-0 flex-1">
+                <p
+                  className="text-[9.5px] font-black uppercase tracking-wider"
+                  style={{ color: urgente.tipo === 'mio' ? '#0284c7' : TEAL }}
+                >
+                  {urgente.tipo === 'mio' ? 'Baño más cercano · tu guía' : 'Baño público más cercano · base OpenStreetMap'}
                 </p>
+                <p className="text-[15.5px] font-black text-[#1d1d1f] leading-tight truncate">
+                  {urgente.tipo === 'mio' ? urgente.ld.lugar.nombre : urgente.bano.nombre || 'Baño público'}
+                </p>
+                <p className="text-[12px] mt-0.5" style={{ color: GRIS_TXT }}>
+                  {urgente.tipo === 'mio'
+                    ? `a ${formatearDistancia(urgente.ld.distM)}` +
+                      (urgente.ld.lugar.precio != null ? ` · S/ ${urgente.ld.lugar.precio.toFixed(2)}` : '') +
+                      (urgente.ld.lugar.costo ? ` · ${ETIQUETA_COSTO[urgente.ld.lugar.costo]}` : '')
+                    : `a ${formatearDistancia(urgente.distM)} · ${ETIQUETA_COSTO[urgente.bano.costo]}` +
+                      (urgente.bano.horario ? ` · 🕒 ${urgente.bano.horario}` : '') +
+                      ' — confirmá al llegar'}
+                </p>
+                {urgente.tipo === 'mio' && urgente.ld.lugar.nota && (
+                  <p className="text-[10.5px] truncate mt-0.5" style={{ color: GRIS_TXT }}>
+                    📝 {urgente.ld.lugar.nota}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <button
+                  onClick={() => setUrgente(null)}
+                  className="p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
+                  style={{ color: GRIS_TXT }}
+                  title="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
-          </div>
-
-          {/* chips de tarifa — filtran el mapa Y esta lista */}
-          <div className="flex flex-wrap gap-2">
-            {(['gratis', 'pago', 'clientes', 'desconocido'] as CostoBano[]).map((c) => {
-              const activa = verCosto[c];
-              return (
+            <div className="flex items-center gap-2 mt-3">
+              <NavegarButton
+                lat={urgente.tipo === 'mio' ? urgente.ld.lugar.lat : urgente.bano.lat}
+                lng={urgente.tipo === 'mio' ? urgente.ld.lugar.lng : urgente.bano.lng}
+                size="md"
+                label="Ir ya"
+              />
+              {urgente.tipo === 'mio' ? (
                 <button
-                  key={c}
-                  onClick={() => alternarCosto(c)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
-                    activa
-                      ? 'text-white border-transparent shadow'
-                      : 'bg-slate-900/60 border-slate-700 text-slate-500 hover:bg-slate-800'
-                  }`}
-                  style={activa ? { backgroundColor: COLOR_COSTO[c] } : undefined}
+                  onClick={() => {
+                    setModalLugar({
+                      lat: urgente.ld.lugar.lat,
+                      lng: urgente.ld.lugar.lng,
+                      lugar: urgente.ld.lugar,
+                    });
+                  }}
+                  className="px-3.5 h-9 rounded-xl text-[11px] font-bold active:scale-95 transition-transform"
+                  style={{ color: GRIS_TXT }}
+                  title="Editar tu nota y calificación"
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-white/60"
-                    style={{ backgroundColor: COLOR_COSTO[c], opacity: activa ? 1 : 0.5 }}
-                  />
-                  {ETIQUETA_COSTO[c] === 'Sin dato' ? 'Sin dato de tarifa' : ETIQUETA_COSTO[c]} ({CONTEO_COSTO[c]})
+                  ✏️ Editar
                 </button>
-              );
-            })}
+              ) : (
+                <button
+                  onClick={() => guardarBanoPublico(urgente.bano)}
+                  className="px-3.5 h-9 rounded-xl text-[11px] font-bold active:scale-95 transition-transform"
+                  style={{ color: GRIS_TXT }}
+                  title="Guardar este baño en tu guía, con tu nota"
+                >
+                  💾 Guardar
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ═══ Botones flotantes que cabalgan el panel ═══ */}
+        <div
+          className="pointer-events-none absolute inset-x-0 z-[600] mx-auto flex max-w-2xl items-end justify-between px-4"
+          style={{ bottom: 'calc(var(--sv-sheet-h, 272px) + 26px)' }}
+        >
+          {/* 🚻 Baño urgente — el botón ORO en ruta */}
+          <button
+            onClick={buscarBanoUrgente}
+            className="pointer-events-auto flex items-center gap-2 h-12 pl-4 pr-5 rounded-full text-white text-[13.5px] font-bold shadow-xl active:scale-95 transition-transform"
+            style={{ backgroundColor: TEAL }}
+            title="El baño más cercano: tu guía + la base pública"
+          >
+            <ToiletIcon className="w-[18px] h-[18px]" /> Baño urgente
+          </button>
+
+          {/* ◎ Mi ubicación (con el puntito de estado del GPS) */}
+          <button
+            onClick={centrarEnMi}
+            className="pointer-events-auto relative w-12 h-12 rounded-full bg-white text-[#1d1d1f] shadow-xl flex items-center justify-center active:scale-95 transition-transform"
+            title={gpsEstado === 'ok' ? 'Ir a mi posición' : 'Sin GPS todavía'}
+            aria-label="Ir a mi ubicación"
+          >
+            <LocateFixed className="w-[21px] h-[21px]" />
+            <span
+              className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full border-2 border-white"
+              style={{ backgroundColor: gpsEstado === 'ok' ? '#16a34a' : gpsEstado === 'buscando' ? '#f59e0b' : '#ef4444' }}
+            />
+          </button>
+        </div>
+
+        {/* ═══ PANEL INFERIOR que sube y baja (diseño) ═══ */}
+        <div
+          ref={hojaRef}
+          className="rtsv-hoja absolute bottom-0 left-0 right-0 z-[500] mx-auto max-w-2xl w-full bg-white rounded-t-[24px] shadow-[0_-3px_12px_rgba(0,0,0,.18)] flex flex-col"
+          style={{ height: altoHoja }}
+        >
+          {/* asa: tocá para abrir más, arrastrá para subirla/bajarla */}
+          <div
+            className="shrink-0 cursor-grab active:cursor-grabbing touch-none py-2.5 flex justify-center"
+            onPointerDown={iniciarArrastre}
+            onPointerMove={moverArrastre}
+            onPointerUp={soltarArrastre}
+            onPointerCancel={soltarArrastre}
+            title="Tocá para abrir más · arrastrá para subir o bajar"
+          >
+            <div className="w-10 h-[5px] rounded-full" style={{ backgroundColor: '#c9ced3' }} />
           </div>
 
-          {/* lista de los 8 más cercanos (ordenada por tu GPS) */}
-          {banosCercanos.length === 0 ? (
-            <div className="p-3 rounded-xl border border-dashed border-slate-700 bg-slate-900/40 text-center">
-              <p className="text-xs text-slate-400">
-                Esperando tu GPS 📡 para ordenarte los más cercanos… los puntitos ya se ven en el mapa de arriba.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {banosCercanos.map(({ bano: b, distM }) => (
-                <div
-                  key={`seed-${b.idx}`}
-                  className="p-3 rounded-xl bg-slate-900/50 border border-slate-700 hover:border-slate-600 transition-colors"
+          {/* buscador + guardar (＋) + ajustes (⚙) — diseño */}
+          <div className="shrink-0 flex items-center gap-2.5 px-4 pb-2.5">
+            <div className="relative flex-1 min-w-0">
+              <SearchIcon
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] pointer-events-none"
+                style={{ color: GRIS_TXT }}
+              />
+              <input
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar un lugar..."
+                aria-label="Buscar un lugar"
+                className="w-full h-12 rounded-full pl-11 pr-10 text-[15px] text-[#1d1d1f] placeholder:text-[#8a9099] bg-[#eef0f2] border-0 focus:outline-none focus:ring-2 focus:ring-[#0d7a6e]/40"
+              />
+              {busqueda && (
+                <button
+                  onClick={() => setBusqueda('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-slate-200 transition-colors"
+                  style={{ color: GRIS_TXT }}
+                  aria-label="Limpiar búsqueda"
                 >
-                  <div className="flex items-start gap-3">
-                    <button
-                      onClick={() => verBanoSeedEnMapa(b)}
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 transition-transform active:scale-90"
-                      style={{
-                        backgroundColor: `${COLOR_COSTO[b.costo]}22`,
-                        border: `1.5px solid ${COLOR_COSTO[b.costo]}`,
-                      }}
-                      title="Ver en el mapa"
-                    >
-                      🚻
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-black text-white truncate">{b.nombre || 'Baño público'}</p>
-                        <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[10px] font-black">
-                          {formatearDistancia(distM)}
-                        </span>
-                        <span
-                          className="px-2 py-0.5 rounded-lg border text-[10px] font-black"
-                          style={{
-                            borderColor: `${COLOR_COSTO[b.costo]}55`,
-                            background: `${COLOR_COSTO[b.costo]}22`,
-                            color: COLOR_COSTO[b.costo],
-                          }}
-                        >
-                          {ETIQUETA_COSTO[b.costo]}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Base pública OSM{b.horario ? ` · 🕒 ${b.horario}` : ''} — confirmá al llegar
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <NavegarButton lat={b.lat} lng={b.lng} size="sm" />
-                      <button
-                        onClick={() => guardarBanoPublico(b)}
-                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-[10px] font-black transition-all active:scale-95"
-                        title="Guardar en mi guía"
-                      >
-                        💾 Guardar
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <button
+              onClick={guardarAqui}
+              className="w-12 h-12 rounded-full bg-[#1d1d1f] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform shrink-0"
+              title="Guardar un lugar donde estoy (GPS)"
+              aria-label="Guardar lugar aquí"
+            >
+              <Plus className="w-[22px] h-[22px]" />
+            </button>
+            <button
+              onClick={() => {
+                setPanelAjustes((p) => !p);
+                if (!panelAjustes) setSnap('full');
+              }}
+              className="w-12 h-12 rounded-full bg-[#eef0f2] text-[#1d1d1f] shadow-sm flex items-center justify-center active:scale-95 transition-transform shrink-0"
+              title="Ajustes: baños públicos, categorías, estilo del mapa, respaldo"
+              aria-label="Ajustes"
+            >
+              <SettingsIcon className="w-[21px] h-[21px]" />
+            </button>
+          </div>
+
+          {/* chips de filtro — diseño + tus categorías (conservadas) */}
+          {!panelAjustes && (
+            <div className="rtsv-chips-scroll shrink-0 flex items-center gap-2 px-4 pb-2.5 overflow-x-auto">
+              <button
+                onClick={() => {
+                  setFiltroCosto(null);
+                  setFiltroCategoria(null);
+                }}
+                className="shrink-0 h-[42px] px-4 rounded-full text-[13px] font-semibold border transition-all active:scale-95"
+                style={
+                  !filtroCosto && !filtroCategoria
+                    ? { backgroundColor: TEAL, color: '#fff', borderColor: TEAL }
+                    : { backgroundColor: '#fff', color: '#1d1d1f', borderColor: BORDE_CHIP }
+                }
+              >
+                Todos
+              </button>
+              {chipsTarifa.map(({ c, label }) => {
+                const activo = filtroCosto === c && !filtroCategoria;
+                return (
+                  <button
+                    key={c}
+                    onClick={() => {
+                      setFiltroCategoria(null);
+                      setFiltroCosto(filtroCosto === c ? null : c);
+                    }}
+                    className="shrink-0 h-[42px] px-4 rounded-full text-[13px] font-semibold border transition-all active:scale-95"
+                    style={
+                      activo
+                        ? { backgroundColor: TEAL, color: '#fff', borderColor: TEAL }
+                        : { backgroundColor: '#fff', color: '#1d1d1f', borderColor: BORDE_CHIP }
+                    }
+                    title={`${ETIQUETA_COSTO[c]} (${CONTEO_COSTO[c]} en la base pública)`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              {/* separador + tus categorías (se conservan) */}
+              {estado.categorias.some((c) => estado.lugares.some((l) => l.categoriaId === c.id) || filtroCategoria === c.id) && (
+                <span className="shrink-0 w-px h-6 mx-1" style={{ backgroundColor: LINEA_FILA }} />
+              )}
+              {estado.categorias.map((c) => {
+                const n = estado.lugares.filter((l) => l.categoriaId === c.id).length;
+                if (n === 0 && filtroCategoria !== c.id) return null; // chips solo con lugares
+                const activa = filtroCategoria === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => {
+                      setFiltroCosto(null);
+                      setFiltroCategoria(filtroCategoria === c.id ? null : c.id);
+                    }}
+                    className="shrink-0 h-[42px] px-4 rounded-full text-[13px] font-semibold border transition-all active:scale-95 flex items-center gap-1.5"
+                    style={
+                      activa
+                        ? { backgroundColor: c.color, color: '#fff', borderColor: c.color }
+                        : { backgroundColor: '#fff', color: '#1d1d1f', borderColor: BORDE_CHIP }
+                    }
+                  >
+                    <span>{c.emoji}</span> {c.nombre}
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          <p className="text-[10px] text-slate-500">
-            🗺️ Datos de baños públicos: {ATRIBUCION_OSM} — base de solo lectura; tu guía sigue siendo tuya y privada.
-          </p>
-        </div>
-      )}
+          {/* ═══ contenido del panel: AJUSTES (⚙) ═══ */}
+          {panelAjustes ? (
+            <div className="rtsv-lista-scroll flex-1 overflow-y-auto px-5 pb-6">
+              <div className="flex items-center gap-3 pt-1 pb-3 border-b" style={{ borderColor: LINEA_FILA }}>
+                <button
+                  onClick={() => setPanelAjustes(false)}
+                  className="w-10 h-10 rounded-full bg-[#eef0f2] flex items-center justify-center active:scale-95 transition-transform"
+                  aria-label="Volver a la lista"
+                >
+                  <ChevronLeft className="w-5 h-5 text-[#1d1d1f]" />
+                </button>
+                <p className="text-[16px] font-bold text-[#1d1d1f]">Ajustes</p>
+              </div>
 
-      {/* ═══ MODALES ═══ */}
+              {/* 🚻 Baños públicos */}
+              <button
+                onClick={() => setVerBanosPublicos((v) => !v)}
+                className="w-full flex items-center gap-3 py-3.5 border-b text-left"
+                style={{ borderColor: LINEA_FILA }}
+              >
+                <span className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style={{ backgroundColor: `${TEAL}14` }}>
+                  🚻
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-bold text-[#1d1d1f]">Baños públicos</span>
+                  <span className="block text-[12px]" style={{ color: GRIS_TXT }}>
+                    {BANOS_PUBLICOS_OSM.length} en el Perú · 🟢 {CONTEO_COSTO.gratis} gratis · ⚫ {CONTEO_COSTO.pago} de pago · 🟠 {CONTEO_COSTO.clientes} clientes · ⚪ {CONTEO_COSTO.desconocido} sin dato
+                  </span>
+                </span>
+                <span
+                  className="w-11 h-[26px] rounded-full p-[3px] shrink-0 transition-colors"
+                  style={{ backgroundColor: verBanosPublicos ? TEAL : '#c9ced3' }}
+                >
+                  <span
+                    className="block w-5 h-5 rounded-full bg-white shadow transition-transform"
+                    style={{ transform: verBanosPublicos ? 'translateX(20px)' : 'translateX(0)' }}
+                  />
+                </span>
+              </button>
+
+              {/* 🏷️ Categorías */}
+              <button
+                onClick={() => setCatsAbierto(true)}
+                className="w-full flex items-center gap-3 py-3.5 border-b text-left"
+                style={{ borderColor: LINEA_FILA }}
+              >
+                <span className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style={{ backgroundColor: '#f59e0b18' }}>
+                  <TagIcon className="w-5 h-5 text-[#a35200]" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-bold text-[#1d1d1f]">Categorías</span>
+                  <span className="block text-[12px]" style={{ color: GRIS_TXT }}>
+                    {estado.categorias.length} en total — creá las tuyas (nombre + emoji + color)
+                  </span>
+                </span>
+                <span className="shrink-0 text-[13px]" style={{ color: GRIS_TXT }}>
+                  ›
+                </span>
+              </button>
+
+              {/* 🎨 Estilo del mapa */}
+              <div className="flex items-center gap-3 py-3.5 border-b" style={{ borderColor: LINEA_FILA }}>
+                <span className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style={{ backgroundColor: '#38bdf814' }}>
+                  🎨
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-bold text-[#1d1d1f]">Estilo del mapa</p>
+                  <div className="flex gap-2 mt-1.5">
+                    {(['oscuro', 'claro', 'estandar'] as EstiloMapa[]).map((e) => (
+                      <button
+                        key={e}
+                        onClick={() => {
+                          setEstilo(e);
+                          import('../services/mapStyle').then(({ setEstiloMapa }) => setEstiloMapa(e));
+                        }}
+                        className="h-8 px-3.5 rounded-full text-[12px] font-semibold border transition-all active:scale-95"
+                        style={
+                          estilo === e
+                            ? { backgroundColor: TEAL, color: '#fff', borderColor: TEAL }
+                            : { backgroundColor: '#fff', color: '#1d1d1f', borderColor: BORDE_CHIP }
+                        }
+                      >
+                        {e === 'oscuro' ? 'Oscuro' : e === 'claro' ? 'Claro' : 'Estándar'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 📡 GPS */}
+              <div className="flex items-center gap-3 py-3.5 border-b" style={{ borderColor: LINEA_FILA }}>
+                <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: gpsEstado === 'ok' ? '#16a34a14' : '#ef444414' }}>
+                  {gpsEstado === 'ok' ? '📡' : gpsEstado === 'buscando' ? <Loader2 className="w-5 h-5 animate-spin text-[#a35200]" /> : <RefreshCw className="w-5 h-5 text-[#ef4444]" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-bold text-[#1d1d1f]">GPS</p>
+                  <p className="text-[12px]" style={{ color: GRIS_TXT }}>
+                    {gpsEstado === 'ok'
+                      ? 'Activo — distancias reales desde tu posición'
+                      : gpsEstado === 'buscando'
+                        ? 'Buscando… la lista ordena por el centro del mapa'
+                        : 'Sin señal — la lista ordena por el centro del mapa'}
+                  </p>
+                </div>
+                {gpsEstado !== 'ok' && (
+                  <button
+                    onClick={() => setReintentosGPS((n) => n + 1)}
+                    className="shrink-0 h-9 px-3.5 rounded-full text-[12px] font-semibold border active:scale-95 transition-transform"
+                    style={{ borderColor: BORDE_CHIP, color: '#1d1d1f' }}
+                  >
+                    Reintentar
+                  </button>
+                )}
+              </div>
+
+              {/* 💾 Respaldo */}
+              <div className="flex items-center gap-3 py-3.5 border-b" style={{ borderColor: LINEA_FILA }}>
+                <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: '#0d7a6e14' }}>
+                  💾
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-bold text-[#1d1d1f]">Respaldo de tu guía</p>
+                  <p className="text-[12px]" style={{ color: GRIS_TXT }}>
+                    {estado.lugares.length} lugares · {distritos} {distritos === 1 ? 'distrito' : 'distritos'} — exportalo o reponé el tuyo
+                  </p>
+                </div>
+                <button
+                  onClick={exportar}
+                  className="shrink-0 h-9 px-3.5 rounded-full text-[12px] font-semibold border flex items-center gap-1.5 active:scale-95 transition-transform"
+                  style={{ borderColor: BORDE_CHIP, color: '#1d1d1f' }}
+                >
+                  <Download className="w-3.5 h-3.5" /> Exportar
+                </button>
+                <button
+                  onClick={() => importInputRef.current?.click()}
+                  className="shrink-0 h-9 px-3.5 rounded-full text-[12px] font-semibold border flex items-center gap-1.5 active:scale-95 transition-transform"
+                  style={{ borderColor: BORDE_CHIP, color: '#1d1d1f' }}
+                >
+                  <Upload className="w-3.5 h-3.5" /> Importar
+                </button>
+              </div>
+
+              {/* privacidad + datos */}
+              <div className="pt-4 space-y-1.5">
+                <p className="text-[11.5px] leading-relaxed" style={{ color: GRIS_TXT }}>
+                  🔒 Tu guía vive SOLO en este teléfono — nada sube a la nube. La lista anda SIN internet; solo el mapa gasta datos.
+                </p>
+                <p className="text-[11.5px] leading-relaxed" style={{ color: GRIS_TXT }}>
+                  👆 Tocá el mapa para guardar un lugar ahí. 🗺️ Datos de baños públicos: {ATRIBUCION_OSM} — base de solo lectura.
+                </p>
+              </div>
+            </div>
+          ) : (
+            /* ═══ contenido del panel: LISTA por cercanía ═══ */
+            <div className="rtsv-lista-scroll flex-1 overflow-y-auto">
+              {/* sin GPS: honesto — ordena por el centro del mapa */}
+              {!miPosicion && listaUnificada.length > 0 && (
+                <p className="px-5 pt-2 pb-1 text-[11px]" style={{ color: GRIS_TXT }}>
+                  📍 Sin GPS — orden por el centro del mapa
+                </p>
+              )}
+
+              {listaUnificada.length === 0 ? (
+                <div className="px-6 py-10 text-center">
+                  <p className="text-4xl mb-3">🧭</p>
+                  <p className="text-[15px] font-bold text-[#1d1d1f]">
+                    {estado.lugares.length === 0 ? 'Tu guía está vacía' : 'Nada con ese filtro'}
+                  </p>
+                  <p className="text-[12.5px] mt-1.5 max-w-sm mx-auto leading-relaxed" style={{ color: GRIS_TXT }}>
+                    {estado.lugares.length === 0
+                      ? 'Mirá las etiquetas del mapa: son baños públicos de la base — tocá una y «Guardar en mi guía». O guardá tu primer lugar con el botón «+», tocando el mapa o buscando su dirección.'
+                      : 'Probá otro filtro o limpiá la búsqueda.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {listaUnificada.slice(0, nFilas).map((f) => {
+                    const esMio = f.tipo === 'mio';
+                    const key = esMio ? `mio-${f.ld.lugar.id}` : `pub-${f.bano.idx}`;
+                    const abierto = filaAbierta === key;
+                    const lugar = esMio ? f.ld.lugar : null;
+                    const bano = esMio ? null : f.bano;
+                    const cat = lugar ? categoriaPorId(lugar.categoriaId) : null;
+                    const colorTile = esMio
+                      ? cat?.color || '#f43f5e'
+                      : bano!.costo === 'desconocido'
+                        ? COLOR_TILE_SIN_DATO
+                        : COLOR_PIN[bano!.costo];
+                    const distM = f.distM;
+                    return (
+                      <div key={key} className="border-t" style={{ borderColor: LINEA_FILA }}>
+                        {/* fila principal (diseño): icono · nombre · dirección · tarifa · distancia */}
+                        <div
+                          className="flex items-start gap-3 px-5 py-3 cursor-pointer hover:bg-slate-50 transition-colors"
+                          onClick={() => (esMio && lugar ? verEnMapa(lugar) : bano ? verBanoSeedEnMapa(bano) : undefined)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (esMio && lugar ? verEnMapa(lugar) : bano ? verBanoSeedEnMapa(bano) : undefined);
+                          }}
+                        >
+                          <span
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0 border"
+                            style={{ backgroundColor: `${colorTile}1a`, borderColor: `${colorTile}59` }}
+                            title={esMio ? 'Ver en el mapa' : 'Ver en el mapa (base pública)'}
+                          >
+                            {esMio ? cat?.emoji : '🚻'}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[15px] font-bold text-[#1d1d1f] leading-tight truncate">
+                              {esMio ? lugar!.nombre : bano!.nombre || 'Baño público'}
+                            </p>
+                            {/* dirección / origen — SI hay dato; si no hay, no se inventa */}
+                            {esMio && lugar ? (
+                              (lugar.distrito || lugar.horario || lugar.nota) && (
+                                <p className="text-[12.5px] mt-0.5 truncate" style={{ color: GRIS_TXT }}>
+                                  {[lugar.distrito, lugar.horario ? `🕒 ${lugar.horario}` : '', !lugar.distrito && !lugar.horario ? lugar.nota : '']
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              )
+                            ) : (
+                              <p className="text-[12.5px] mt-0.5 truncate" style={{ color: GRIS_TXT }}>
+                                {bano!.horario ? `🕒 ${bano!.horario}` : 'Base pública OpenStreetMap'}
+                              </p>
+                            )}
+                            {/* tarifa (si se sabe) + accesibilidad (solo si la marcaste) + extras tuyos */}
+                            <div className="flex items-center flex-wrap gap-x-3.5 gap-y-0.5 mt-[3px] text-[12.5px]">
+                              {esMio && lugar?.costo && lugar.costo !== 'desconocido' && (
+                                <b style={{ color: COLOR_PIN[lugar.costo] }}>{ETIQUETA_COSTO[lugar.costo]}</b>
+                              )}
+                              {!esMio && bano!.costo !== 'desconocido' && (
+                                <b style={{ color: COLOR_PIN[bano!.costo] }}>{ETIQUETA_COSTO[bano!.costo]}</b>
+                              )}
+                              {esMio && lugar?.accesible != null && (
+                                <span style={{ color: GRIS_TXT }}>♿ {lugar.accesible ? 'Accesible' : 'No accesible'}</span>
+                              )}
+                              {esMio && lugar?.calificacion > 0 && (
+                                <span className="font-bold text-[#f59e0b]">{estrellasDe(lugar.calificacion)}</span>
+                              )}
+                              {esMio && lugar?.precio != null && (
+                                <span className="font-bold" style={{ color: '#1b7a2f' }}>
+                                  S/ {lugar.precio.toFixed(2)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* distancia (si hay origen) */}
+                          {distM >= 0 && (
+                            <span className="text-[14px] font-bold text-[#1d1d1f] shrink-0 pt-1.5">{formatearDistancia(distM)}</span>
+                          )}
+
+                          {/* ⋯ acciones */}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilaAbierta(abierto ? null : key);
+                            }}
+                            className="w-8 h-8 -mr-1 mt-1 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+                            style={{ color: GRIS_TXT }}
+                            aria-label="Más acciones"
+                            title={esMio ? 'Navegar · editar · borrar' : 'Navegar · guardar en mi guía'}
+                          >
+                            <MoreHorizontal className="w-[18px] h-[18px]" />
+                          </button>
+                        </div>
+
+                        {/* acciones de la fila (⋯) — nada se pierde */}
+                        {abierto && (
+                          <div className="flex items-center flex-wrap gap-2 px-5 pb-3 pl-[72px]">
+                            <NavegarButton
+                              lat={esMio ? lugar!.lat : bano!.lat}
+                              lng={esMio ? lugar!.lng : bano!.lng}
+                              size="sm"
+                            />
+                            {esMio && lugar && (
+                              <>
+                                <button
+                                  onClick={() => setModalLugar({ lat: lugar.lat, lng: lugar.lng, lugar })}
+                                  className="flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12px] font-semibold border active:scale-95 transition-transform"
+                                  style={{ borderColor: BORDE_CHIP, color: '#1d1d1f' }}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Editar
+                                </button>
+                                {confirmandoBorrar === lugar.id ? (
+                                  <button
+                                    onClick={() => borrarLugar(lugar)}
+                                    className="flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-red-600 text-white text-[12px] font-bold animate-pulse"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" /> ¿Borrar de verdad?
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => {
+                                      setConfirmandoBorrar(lugar.id);
+                                      setTimeout(() => setConfirmandoBorrar((c) => (c === lugar.id ? null : c)), 2600);
+                                    }}
+                                    className="flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12px] font-semibold border active:scale-95 transition-transform"
+                                    style={{ borderColor: '#fca5a5', color: '#dc2626' }}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" /> Borrar
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {!esMio && bano && (
+                              <button
+                                onClick={() => guardarBanoPublico(bano)}
+                                className="flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12px] font-semibold border active:scale-95 transition-transform"
+                                style={{ borderColor: `${TEAL}55`, color: TEAL }}
+                              >
+                                💾 Guardar en mi guía
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* seguir viendo más */}
+                  {listaUnificada.length > nFilas && (
+                    <button
+                      onClick={() => setNFilas((n) => n + 30)}
+                      className="w-full py-3.5 text-[13px] font-bold active:bg-slate-50 transition-colors"
+                      style={{ color: TEAL }}
+                    >
+                      Mostrar más ({listaUnificada.length - nFilas} restantes)
+                    </button>
+                  )}
+
+                  <p className="px-5 py-3 text-[10.5px] leading-relaxed" style={{ color: '#8a9099' }}>
+                    🗺️ Datos de baños públicos: {ATRIBUCION_OSM} · base de solo lectura — tu guía sigue siendo tuya y privada 🔒
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ═══ MODALES (por encima de la pantalla completa) ═══ */}
       {modalLugar && (
         <ModalLugar
           datos={modalLugar}
@@ -1918,8 +2223,9 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
           onShowToast={onShowToast}
         />
       )}
-    </div>
+    </>
   );
 };
 
 export default SupervivenciaView;
+

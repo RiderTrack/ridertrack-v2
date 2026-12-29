@@ -544,31 +544,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <PodcastCard uid={uid} riderName={riderName} />
       </Modal>
 
-      {/* 🧭 FASE SV: MODO SUPERVIVENCIA — modal que abre al tocar la
-          pestaña del menú. La vista completa (mapa Leaflet + lista
-          offline + baño urgente + categorías) vive acá, con el
-          mismo patrón que los demás gestores de la jornada. */}
-      <Modal
-        isOpen={svGestionAbierto}
-        onClose={() => {
-          setSvGestionAbierto(false);
-          // Al cerrar, volvés al Dashboard (la pestaña queda limpia)
-          if (activeTab === 'supervivencia') onSelectTab('dashboard');
-        }}
-        title="🧭 Modo Supervivencia"
-        subtitle="Tu guía de ruta: baños, comida barata, mecánicos, llanterías…"
-        maxWidth="xl"
-      >
+      {/* 🧭 FASE SV (v0.15.0): MODO SUPERVIVENCIA — PANTALLA COMPLETA
+          estilo apps de mapas (antes era una ventanita modal): el mapa
+          ocupa todo y abajo sube/baja el panel con buscador, filtros y
+          la lista por cercanía. La vista se cierre sola (flechita/Esc). */}
+      {svGestionAbierto && (
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-8">
-              <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md">
+              <div className="w-10 h-10 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
             </div>
           }
         >
-          <SupervivenciaView uid={uid} onShowToast={onShowToast} />
+          <SupervivenciaView
+            uid={uid}
+            onShowToast={onShowToast}
+            onClose={() => {
+              setSvGestionAbierto(false);
+              // Al cerrar, volvés al Dashboard (la pestaña queda limpia)
+              if (activeTab === 'supervivencia') onSelectTab('dashboard');
+            }}
+          />
         </Suspense>
-      </Modal>
+      )}
     </>
   );
 };
