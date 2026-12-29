@@ -176,6 +176,46 @@ const iconoBurbujaBano = (costo: CostoBano, conIcono: boolean): L.DivIcon => {
   });
 };
 
+/**
+ * ⚡ (v0.14.3) Una burbujita de baño público LISTA para el mapa:
+ * icono + tooltip + popup con Google/Waze y «Guardar en mi guía».
+ * Se crea SOLO cuando el baño entra en la vista (culling) — ya
+ * no se crean las 1.117 de una sola vez.
+ */
+const crearMarkerBano = (
+  b: BanoPublicoOSM,
+  conBurbuja: boolean,
+  prefNav: ReturnType<typeof getAppNavegacion>
+): L.Marker => {
+  const m = L.marker([b.lat, b.lng], {
+    icon: iconoBurbujaBano(b.costo, conBurbuja),
+    zIndexOffset: -400, // debajo de TUS lugares y de tu posición
+    keyboard: false, // 1.117 burbujas: que no roben el foco del teclado
+  }).bindTooltip(
+    `🚻 ${b.nombre || 'Baño público'} · ${ETIQUETA_COSTO[b.costo]}`,
+    { className: 'rtmap-tooltip', direction: 'top', offset: [0, conBurbuja ? -17 : -9] }
+  );
+
+  const btnGoogle = `<a href="${urlNavegacionGoogle(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#2563eb;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🛵 Google</a>`;
+  const btnWaze = `<a href="${urlNavegacionWaze(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#06b6d4;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🚗 Waze</a>`;
+  const navLinks = prefNav === 'google' ? btnGoogle : prefNav === 'waze' ? btnWaze : btnGoogle + btnWaze;
+
+  const popup =
+    `<div style="min-width:200px">` +
+    `<div style="font-weight:800;font-size:13px;margin-bottom:2px">🚻 ${esc(b.nombre || 'Baño público')}</div>` +
+    `<div style="opacity:0.8;font-size:11px;margin-bottom:6px">` +
+    `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[b.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>` +
+    `${ETIQUETA_COSTO[b.costo]}${b.horario ? ` · 🕒 ${esc(b.horario)}` : ''}` +
+    `</div>` +
+    `<div style="opacity:0.7;font-size:11px;margin-bottom:6px">Baño de la base pública — confirmá al llegar 📍</div>` +
+    `<div style="display:flex;flex-wrap:wrap;gap:6px">${navLinks}</div>` +
+    `<button data-rt-guardar-seed="${b.idx}" style="margin-top:8px;width:100%;background:#059669;color:#fff;border:none;padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer">💾 Guardar en mi guía (le ponés tu nota)</button>` +
+    `<div style="opacity:0.45;font-size:8.5px;margin-top:7px">${ATRIBUCION_OSM}</div>` +
+    `</div>`;
+  m.bindPopup(popup, { className: 'rtmap-popup', closeButton: true });
+  return m;
+};
+
 /** Clave del toggle «ver baños públicos» (preferencia local, no sensible) */
 const CLAVE_BANOS_PUBLICOS = 'rt_sv_banos_publicos_v1';
 
@@ -772,6 +812,12 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
   const markerRefs = useRef<Record<string, L.Marker>>({});
   /** refs de las burbujitas públicas (para abrir su popup desde la lista) */
   const banosMarkerRefs = useRef<Record<number, L.Marker>>({});
+  /** ⚡ v0.14.3: culling — refresca las burbujitas visibles al
+   * terminar cada movimiento del mapa (lo llama el moveend) */
+  const cullBanosRef = useRef<() => void>(() => undefined);
+  /** ⚡ v0.14.3: tarjetita de baño PEDIDA que espera a que el
+   * culling dibuje su burbujita (baño fuera de la vista actual) */
+  const popupPendienteBanoRef = useRef<number | null>(null);
 
   // ── Import (input file oculto) ───────────────────────────
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -896,6 +942,21 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── ⚡ (v0.14.3) Culling: al terminar cada movimiento del mapa
+  // (drag, zoom, flyTo) se refrescan las burbujitas visibles —
+  // entra lo que se ve, sale lo que no. Diferencial: nada se
+  // reconstruye de más.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const alMover = () => cullBanosRef.current();
+    map.addEventListener('moveend', alMover);
+    return () => {
+      map.removeEventListener('moveend', alMover);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── El mapa sigue al TEMA de la app (mismo patrón) ──────
   useEffect(() => {
     const onTema = () => setEstilo(getEstiloMapa());
@@ -984,42 +1045,56 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     const layer = banosSeedLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
-    if (!verBanosPublicos) return;
+    banosMarkerRefs.current = {};
+    if (!verBanosPublicos) {
+      cullBanosRef.current = () => undefined;
+      return;
+    }
 
     const prefNav = getAppNavegacion();
-    for (const b of BANOS_PUBLICOS_OSM) {
-      if (!verCosto[b.costo]) continue;
-      const m = L.marker([b.lat, b.lng], {
-        icon: iconoBurbujaBano(b.costo, modoBurbuja),
-        zIndexOffset: -400, // debajo de TUS lugares y de tu posición
-        keyboard: false, // 1.117 burbujas: que no roben el foco del teclado
-      }).bindTooltip(
-        `🚻 ${b.nombre || 'Baño público'} · ${ETIQUETA_COSTO[b.costo]}`,
-        { className: 'rtmap-tooltip', direction: 'top', offset: [0, modoBurbuja ? -17 : -9] }
-      );
+    /** burbujitas dibujadas ahora (idx → marker) — solo la vista */
+    const dibujadas = new Map<number, L.Marker>();
 
-      const btnGoogle = `<a href="${urlNavegacionGoogle(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#2563eb;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🛵 Google</a>`;
-      const btnWaze = `<a href="${urlNavegacionWaze(b.lat, b.lng)}" target="_blank" rel="noopener" style="text-decoration:none;background:#06b6d4;color:#fff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700">🚗 Waze</a>`;
-      const navLinks = prefNav === 'google' ? btnGoogle : prefNav === 'waze' ? btnWaze : btnGoogle + btnWaze;
+    /** ⚡ (v0.14.3) SOLO LO VISIBLE: dibuja las burbujitas que caen
+     * dentro de la vista (más un margen) y saca las que salieron.
+     * Diferencial — las 1.117 de la base NUNCA viven todas juntas
+     * en el DOM: el mapa queda liviano aunque la base crezca. */
+    const cull = () => {
+      const map = mapRef.current;
+      if (!map) return;
+      // vista actual + 35% de margen: lo que está por entrar ya
+      // queda dibujado → sin titileo al arrastrar el mapa
+      const enVista = map.getBounds().pad(0.35);
+      // 1) sacar las que salieron de la vista
+      for (const [idx, m] of dibujadas) {
+        if (!enVista.contains(m.getLatLng())) {
+          layer.removeLayer(m);
+          dibujadas.delete(idx);
+          if (banosMarkerRefs.current[idx] === m) delete banosMarkerRefs.current[idx];
+        }
+      }
+      // 2) dibujar las que entraron (y pasan el filtro de tarifa)
+      for (const b of BANOS_PUBLICOS_OSM) {
+        if (!verCosto[b.costo] || dibujadas.has(b.idx)) continue;
+        if (!enVista.contains([b.lat, b.lng])) continue;
+        const m = crearMarkerBano(b, modoBurbuja, prefNav);
+        dibujadas.set(b.idx, m);
+        banosMarkerRefs.current[b.idx] = m;
+        m.addTo(layer);
+      }
+      // 3) si pidieron la tarjetita de un baño que recién se
+      //    dibuja (Baño urgente / lista), abrirla ahora
+      const pend = popupPendienteBanoRef.current;
+      if (pend != null) {
+        popupPendienteBanoRef.current = null;
+        banosMarkerRefs.current[pend]?.openPopup();
+      }
+    };
 
-      const popup =
-        `<div style="min-width:200px">` +
-        `<div style="font-weight:800;font-size:13px;margin-bottom:2px">🚻 ${esc(b.nombre || 'Baño público')}</div>` +
-        `<div style="opacity:0.8;font-size:11px;margin-bottom:6px">` +
-        `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${COLOR_COSTO[b.costo]};border:1px solid #fff6;margin-right:4px;vertical-align:middle"></span>` +
-        `${ETIQUETA_COSTO[b.costo]}${b.horario ? ` · 🕒 ${esc(b.horario)}` : ''}` +
-        `</div>` +
-        `<div style="opacity:0.7;font-size:11px;margin-bottom:6px">Baño de la base pública — confirmá al llegar 📍</div>` +
-        `<div style="display:flex;flex-wrap:wrap;gap:6px">${navLinks}</div>` +
-        `<button data-rt-guardar-seed="${b.idx}" style="margin-top:8px;width:100%;background:#059669;color:#fff;border:none;padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer">💾 Guardar en mi guía (le ponés tu nota)</button>` +
-        `<div style="opacity:0.45;font-size:8.5px;margin-top:7px">${ATRIBUCION_OSM}</div>` +
-        `</div>`;
-      m.bindPopup(popup, { className: 'rtmap-popup', closeButton: true });
-      banosMarkerRefs.current[b.idx] = m;
-      m.addTo(layer);
-    }
+    cullBanosRef.current = cull;
+    cull(); // dibujar lo visible YA, sin esperar al primer moveend
     // NOTA: sin depender de miPosicion a propósito — así NO se
-    // reconstruyen las 1.117 burbujitas con cada tic del GPS (la
+    // reconstruyen las burbujitas con cada tic del GPS (la
     // distancia vive en la lista y en la tarjeta de urgente).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verBanosPublicos, verCosto, modoBurbuja]);
@@ -1085,6 +1160,25 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     import('../services/mapStyle').then(({ setEstiloMapa }) => setEstiloMapa(siguiente));
   };
 
+  /** 🚻 Centrar el mapa en un baño público y abrir su tarjetita —
+   * con el culling (v0.14.3) su burbujita puede no estar dibujada
+   * todavía (solo se dibujan los baños de la vista): el mapa vuela
+   * hasta él, el culling la dibuja y la tarjetita se abre sola. */
+  const abrirPopupBanoPublico = (b: BanoPublicoOSM) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const ya = banosMarkerRefs.current[b.idx];
+    if (ya) {
+      map.setView([b.lat, b.lng], 17, { animate: true });
+      ya.openPopup();
+      return;
+    }
+    // primero el pedido, DESPUÉS el vuelo: el moveend del setView
+    // dispara el culling, que dibuja la burbujita y abre su tarjetita
+    popupPendienteBanoRef.current = b.idx;
+    map.setView([b.lat, b.lng], 17, { animate: true });
+  };
+
   /** 🚻 BAÑO URGENTE — FASE BQ: ahora mira TU guía Y la base
    *  pública: gana el más cercano de los dos. Sin GPS vivo →
    * fix puntual; sin ninguno → aviso honesto. */
@@ -1116,10 +1210,7 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     const ganaPublico = !mio || (publico && publico.distM < mio.distM);
     if (ganaPublico && publico) {
       setUrgente({ tipo: 'publico', bano: publico.bano, distM: publico.distM });
-      if (mapRef.current) {
-        mapRef.current.setView([publico.bano.lat, publico.bano.lng], 17, { animate: true });
-        banosMarkerRefs.current[publico.bano.idx]?.openPopup();
-      }
+      abrirPopupBanoPublico(publico.bano);
       toast(
         '🚻 Baño público más cercano',
         `${publico.bano.nombre || 'Baño público'} · a ${formatearDistancia(publico.distM)} · ${ETIQUETA_COSTO[publico.bano.costo]}`,
@@ -1205,13 +1296,9 @@ export const SupervivenciaView: React.FC<SupervivenciaViewProps> = ({ uid, onSho
     }
   };
 
-  /** 🚻 Ver un baño público de la base en el mapa (zoom + popup) */
-  const verBanoSeedEnMapa = (b: BanoPublicoOSM) => {
-    if (mapRef.current) {
-      mapRef.current.setView([b.lat, b.lng], 17, { animate: true });
-      banosMarkerRefs.current[b.idx]?.openPopup();
-    }
-  };
+  /** 🚻 Ver un baño público de la base en el mapa (zoom + popup —
+   * la tarjetita se abre sola aunque el baño esté lejos) */
+  const verBanoSeedEnMapa = (b: BanoPublicoOSM) => abrirPopupBanoPublico(b);
 
   /** 💾 Exportar respaldo JSON */
   const exportar = async () => {
